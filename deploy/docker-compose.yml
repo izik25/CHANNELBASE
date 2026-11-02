@@ -1,0 +1,133 @@
+# Production stack for the Hostinger VPS, which also runs IZIK OS (project "docker").
+# Keep this isolated from it: own project name, network and volumes, and no published
+# port other than 443. See docs/DEPLOYMENT.md.
+name: channelbase-prod
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-server: &server
+  image: channelbase-server
+  restart: unless-stopped
+  init: true
+  env_file: /opt/channelbase/.env.production
+  environment:
+    LOCAL_STORAGE_PATH: /data/storage
+  volumes:
+    - storage_data:/data/storage
+  <<: *logging
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: channelbase
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env.production}
+      POSTGRES_DB: channelbase
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U channelbase"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+    <<: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 256m
+    <<: *logging
+
+  migrate:
+    <<: *server
+    restart: "no"
+    working_dir: /repo/packages/database
+    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *server
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: server
+    working_dir: /repo/apps/api
+    command: ["./node_modules/.bin/tsx", "src/index.ts"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 768m
+
+  # ffmpeg can pin the only vCPU for minutes; the CPU cap keeps IZIK OS responsive.
+  worker:
+    <<: *server
+    working_dir: /repo/apps/worker
+    command: ["./node_modules/.bin/tsx", "src/index.ts"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    cpus: 0.75
+    mem_limit: 1536m
+
+  web:
+    image: channelbase-web
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+      args:
+        NEXT_PUBLIC_API_URL: https://${DOMAIN:?set in .env.production}/api
+    restart: unless-stopped
+    init: true
+    mem_limit: 512m
+    <<: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set in .env.production}
+    ports:
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - web
+    <<: *logging
+
+volumes:
+  postgres_data:
+  redis_data:
+  storage_data:
+  caddy_data:
+  caddy_config:

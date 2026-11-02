@@ -6,8 +6,10 @@ const log = createLogger("api:bootstrap");
 
 async function main() {
   const app = await buildServer();
-  await app.listen({ port: env.API_PORT, host: "0.0.0.0" });
-  log.info({ port: env.API_PORT }, `API listening on http://localhost:${env.API_PORT}`);
+  // Hosts like Railway/Render assign the port via PORT.
+  const port = Number(process.env.PORT) || env.API_PORT;
+  await app.listen({ port, host: "0.0.0.0" });
+  log.info({ port }, `API listening on http://localhost:${port}`);
 }
 
 main().catch((err) => {

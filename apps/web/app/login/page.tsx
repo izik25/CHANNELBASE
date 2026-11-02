@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Sparkles } from "lucide-react";
@@ -9,14 +9,22 @@ import { ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SocialLoginButtons } from "@/components/social-login-buttons";
+import { LegalNotice } from "@/components/legal";
 
 export default function LoginPage() {
   const { login } = useAuth();
   const router = useRouter();
-  const [email, setEmail] = useState("demo@channelbase.dev");
-  const [password, setPassword] = useState("password123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Google sign-in failures come back as ?oauth_error=<message>.
+  useEffect(() => {
+    const oauthError = new URLSearchParams(window.location.search).get("oauth_error");
+    if (oauthError) setError(oauthError);
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -42,7 +50,8 @@ export default function LoginPage() {
           <CardTitle className="text-xl">Welcome back</CardTitle>
           <CardDescription>Sign in to keep building your channels.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-4">
+          <SocialLoginButtons />
           <form onSubmit={onSubmit} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="email">Email</Label>
@@ -57,12 +66,13 @@ export default function LoginPage() {
               Sign in
             </Button>
             <p className="text-center text-xs text-muted-foreground">
-              Demo login is pre-filled. New here?{" "}
+              New here?{" "}
               <Link href="/register" className="font-medium text-primary hover:underline">
                 Create an account
               </Link>
             </p>
           </form>
+          <LegalNotice className="border-t pt-4" />
         </CardContent>
       </Card>
     </div>

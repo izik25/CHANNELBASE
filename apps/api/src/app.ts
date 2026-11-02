@@ -25,6 +25,9 @@ export async function buildServer() {
     loggerInstance: log,
     genReqId: () => crypto.randomUUID(),
     bodyLimit: 10 * 1024 * 1024,
+    // In production the API is only reachable through Caddy (deploy/Caddyfile). Without this,
+    // request.ip is the proxy's address and every user shares one rate-limit bucket.
+    trustProxy: env.NODE_ENV === "production",
   });
 
   // Stash the raw body before Fastify's default JSON parser consumes it — needed

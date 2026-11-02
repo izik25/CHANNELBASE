@@ -1,0 +1,32 @@
+# Port 80 on the VPS belongs to IZIK OS, so Caddy only gets 443: certificates must be
+# issued over TLS-ALPN-01 instead of the default HTTP-01 challenge.
+(tls_alpn_only) {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+}
+
+www.{$DOMAIN} {
+	import tls_alpn_only
+	redir https://{$DOMAIN}{uri} permanent
+}
+
+{$DOMAIN} {
+	import tls_alpn_only
+
+	# Port 80 answers with another product, so browsers must not fall back to HTTP.
+	header Strict-Transport-Security "max-age=31536000"
+
+	# The API serves its routes from / — the prefix only exists here. API_URL and
+	# NEXT_PUBLIC_API_URL both end in /api. No `encode` on this branch: it carries SSE.
+	handle_path /api/* {
+		reverse_proxy api:4000
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy web:3000
+	}
+}

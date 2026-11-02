@@ -9,6 +9,8 @@ import { ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SocialLoginButtons } from "@/components/social-login-buttons";
+import { LegalNotice } from "@/components/legal";
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -43,7 +45,8 @@ export default function RegisterPage() {
           <CardTitle className="text-xl">Create your account</CardTitle>
           <CardDescription>200 free credits to build your first channel.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-4">
+          <SocialLoginButtons />
           <form onSubmit={onSubmit} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="name">Name</Label>
@@ -68,6 +71,7 @@ export default function RegisterPage() {
               </Link>
             </p>
           </form>
+          <LegalNotice className="border-t pt-4" />
         </CardContent>
       </Card>
     </div>

@@ -1,15 +1,19 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import crypto from "node:crypto";
+import { env } from "@channelbase/config";
 import { prisma } from "@channelbase/database";
 import { CreditService } from "@channelbase/ai";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { signAccessToken } from "../lib/jwt.js";
 import { HttpError } from "../plugins/error-handler.js";
 import { recordAuditLog } from "../lib/audit.js";
+import { exchangeGoogleCode, googleAuthorizationUrl, isGoogleConfigured, type GoogleIdentity } from "../lib/social-login.js";
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SIGNUP_BONUS_CREDITS = 200;
+const OAUTH_STATE_COOKIE = "cb_oauth_state";
+const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 
 const registerSchema = z.object({
   email: z.string().email(),
@@ -31,6 +35,41 @@ async function createSession(userId: string, role: "USER" | "ADMIN", userAgent?:
   return accessToken;
 }
 
+async function createUser(data: { email: string; passwordHash?: string; name?: string | null; googleId?: string }, ipAddress?: string) {
+  const user = await prisma.user.create({ data });
+  await new CreditService().grant(user.id, SIGNUP_BONUS_CREDITS, "SUBSCRIPTION_GRANT", "Welcome credits");
+  await recordAuditLog({ userId: user.id, action: "user.register", entityType: "User", entityId: user.id, ipAddress, metadata: { via: data.googleId ? "google" : "password" } });
+  return user;
+}
+
+/**
+ * Resolves a verified Google identity to a user: an already-linked account, else an
+ * existing account with the same (Google-verified) email, which gets linked, else
+ * a brand-new account.
+ */
+async function findOrCreateGoogleUser(identity: GoogleIdentity, ipAddress?: string) {
+  const linked = await prisma.user.findUnique({ where: { googleId: identity.googleId } });
+  if (linked) return linked;
+
+  if (!identity.email || !identity.emailVerified) {
+    throw new HttpError(400, "Your Google account has no verified email address.");
+  }
+  const email = identity.email.toLowerCase();
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing) {
+    return prisma.user.update({ where: { id: existing.id }, data: { googleId: identity.googleId, name: existing.name ?? identity.name } });
+  }
+  return createUser({ email, name: identity.name, googleId: identity.googleId }, ipAddress);
+}
+
+function readCookie(request: FastifyRequest, name: string): string | undefined {
+  for (const part of request.headers.cookie?.split(";") ?? []) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return decodeURIComponent(rest.join("="));
+  }
+  return undefined;
+}
+
 export default async function authRoutes(app: FastifyInstance) {
   app.post("/auth/register", async (request, reply) => {
     const body = registerSchema.parse(request.body);
@@ -38,10 +77,7 @@ export default async function authRoutes(app: FastifyInstance) {
     if (existing) throw new HttpError(409, "An account with this email already exists.");
 
     const passwordHash = await hashPassword(body.password);
-    const user = await prisma.user.create({ data: { email: body.email, passwordHash, name: body.name } });
-
-    await new CreditService().grant(user.id, SIGNUP_BONUS_CREDITS, "SUBSCRIPTION_GRANT", "Welcome credits");
-    await recordAuditLog({ userId: user.id, action: "user.register", entityType: "User", entityId: user.id, ipAddress: request.ip });
+    const user = await createUser({ email: body.email, passwordHash, name: body.name }, request.ip);
 
     const accessToken = await createSession(user.id, user.role, request.headers["user-agent"], request.ip);
     return reply.code(201).send({ accessToken, user: { id: user.id, email: user.email, name: user.name, role: user.role } });
@@ -77,13 +113,43 @@ export default async function authRoutes(app: FastifyInstance) {
     });
   });
 
-  /**
-   * Google OAuth placeholder — the adapter interface (see docs/PROVIDERS.md
-   * "Adding an auth provider") is ready but not wired to a real Google
-   * client in V1. Returns 501 with clear next steps instead of silently
-   * failing so the web app can detect and hide the button until configured.
-   */
+  /** Which social sign-in buttons the web app should show. */
+  app.get("/auth/providers", async () => ({ google: isGoogleConfigured() }));
+
   app.get("/auth/google/start", async (_request, reply) => {
-    throw new HttpError(501, "Google OAuth is not configured. Set GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET and implement apps/api/src/routes/auth.ts google callback.");
+    if (!isGoogleConfigured()) {
+      return reply.redirect(`${env.APP_URL}/login?oauth_error=${encodeURIComponent("Google sign-in is not configured.")}`);
+    }
+    // Bind the OAuth `state` to this browser via a cookie (login-CSRF protection).
+    const state = crypto.randomBytes(24).toString("hex");
+    reply.header("Set-Cookie", `${OAUTH_STATE_COOKIE}=${state}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=${OAUTH_STATE_TTL_SECONDS}`);
+    return reply.redirect(googleAuthorizationUrl(state));
+  });
+
+  app.get("/auth/google/callback", async (request, reply) => {
+    const { code, state, error } = request.query as { code?: string; state?: string; error?: string };
+    reply.header("Set-Cookie", `${OAUTH_STATE_COOKIE}=; Path=/auth; HttpOnly; Max-Age=0`);
+    const fail = (message: string) => reply.redirect(`${env.APP_URL}/login?oauth_error=${encodeURIComponent(message)}`);
+
+    // The user cancelled on Google's consent screen.
+    if (error) return fail("Sign-in was cancelled.");
+
+    const expectedState = readCookie(request, OAUTH_STATE_COOKIE);
+    if (!code || !state || !expectedState || state !== expectedState) {
+      return fail("Sign-in session expired. Please try again.");
+    }
+
+    try {
+      const identity = await exchangeGoogleCode(code, expectedState);
+      const user = await findOrCreateGoogleUser(identity, request.ip);
+      const accessToken = await createSession(user.id, user.role, request.headers["user-agent"], request.ip);
+      await recordAuditLog({ userId: user.id, action: "user.login", entityType: "User", entityId: user.id, ipAddress: request.ip, metadata: { via: "google" } });
+      // Token goes in the URL fragment so it never reaches server logs or Referer headers.
+      return reply.redirect(`${env.APP_URL}/auth/callback#token=${encodeURIComponent(accessToken)}`);
+    } catch (err) {
+      if (err instanceof HttpError) return fail(err.message);
+      request.log.error({ err }, "google sign-in failed");
+      return fail("Sign-in failed. Please try again.");
+    }
   });
 }
