@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 interface ChannelDetail {
-  channel: { id: string; name: string; tagline: string | null; status: string };
+  channel: { id: string; name: string; tagline: string | null; status: string; avatarUrl: string | null };
 }
 
 const TABS = [
@@ -20,6 +20,7 @@ const TABS = [
   { href: "/characters", label: "Characters" },
   { href: "/brand", label: "Brand" },
   { href: "/assets", label: "Assets" },
+  { href: "/youtube", label: "YouTube" },
   { href: "/analytics", label: "Analytics" },
   { href: "/settings", label: "Settings" },
 ];
@@ -37,16 +38,19 @@ export default function ChannelLayout({ children }: { children: React.ReactNode 
 
   return (
     <AppShell>
-      <div className="mb-6">
-        {loading || !data ? (
-          <Skeleton className="h-9 w-64" />
-        ) : (
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight">{data.channel.name}</h1>
-            <Badge variant={data.channel.status === "ACTIVE" ? "success" : "secondary"}>{data.channel.status}</Badge>
-          </div>
-        )}
-        {data?.channel.tagline && <p className="mt-1 text-sm text-muted-foreground">{data.channel.tagline}</p>}
+      <div className="mb-6 flex items-center gap-4">
+        {data?.channel.avatarUrl && <img src={data.channel.avatarUrl} alt="" className="h-14 w-14 shrink-0 rounded-full border border-border object-cover" />}
+        <div className="min-w-0">
+          {loading || !data ? (
+            <Skeleton className="h-9 w-64" />
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-bold tracking-tight">{data.channel.name}</h1>
+              <Badge variant={data.channel.status === "ACTIVE" ? "success" : "secondary"}>{data.channel.status}</Badge>
+            </div>
+          )}
+          {data?.channel.tagline && <p className="mt-1 text-sm text-muted-foreground">{data.channel.tagline}</p>}
+        </div>
       </div>
 
       <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-border pb-px">

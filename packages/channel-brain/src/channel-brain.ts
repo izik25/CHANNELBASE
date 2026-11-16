@@ -1,4 +1,4 @@
-import { channelSpecSchema, type ChannelSpec } from "@channelbase/shared";
+import { clampVideoSeconds, channelSpecSchema, type ChannelSpec } from "@channelbase/shared";
 import type { LLMProvider } from "@channelbase/providers";
 import { createLogger } from "@channelbase/logger";
 
@@ -26,11 +26,15 @@ channel), you may leave characters empty and set productionRules.requiresCharact
 export class ChannelBrain {
   constructor(private readonly llm: LLMProvider) {}
 
-  async generateChannelSpec(sourcePrompt: string): Promise<ChannelSpec> {
+  /** `channelName` is set when the creator already chose a name; the spec is then built around it. */
+  async generateChannelSpec(sourcePrompt: string, channelName?: string): Promise<ChannelSpec> {
     log.info({ promptPreview: sourcePrompt.slice(0, 160) }, "generating ChannelSpec");
 
+    const naming = channelName
+      ? `The creator has named the channel "${channelName}": use exactly that as channelName and as the only entry in channelNameOptions, and build the brand around it. Write a tagline under 12 words.`
+      : `Generate 3-5 channel name options, pick the strongest as channelName. Write a tagline under 12 words.`;
     const prompt = `Build a complete ChannelSpec for this channel idea:\n\n"""${sourcePrompt}"""\n\n` +
-      `Generate 3-5 channel name options, pick the strongest as channelName. Write a tagline under 12 words.
+      `${naming}
 Fill in a realistic, age-appropriate audience definition, a clear positioning/value proposition, a
 cohesive visual style direction (colors, logo/avatar/banner direction, thumbnail style), a voice/music
 style, a content strategy with concrete content pillars and a publishing cadence appropriate to the
@@ -46,6 +50,15 @@ shorts/week).`;
       maxTokens: 4096,
     });
 
-    return channelSpecSchema.parse({ ...spec, sourcePrompt, specVersion: 1 });
+    const parsed = channelSpecSchema.parse({ ...spec, sourcePrompt, specVersion: 1 });
+    // Every video is capped at a minute, whatever length the model proposed for the channel.
+    return {
+      ...parsed,
+      contentStrategy: {
+        ...parsed.contentStrategy,
+        episodeLengthTargetSeconds: clampVideoSeconds(parsed.contentStrategy.episodeLengthTargetSeconds),
+        shortLengthTargetSeconds: clampVideoSeconds(parsed.contentStrategy.shortLengthTargetSeconds),
+      },
+    };
   }
 }

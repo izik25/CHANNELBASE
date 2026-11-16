@@ -29,9 +29,9 @@ export async function markCompleted(jobRunId: string, result?: Record<string, un
  * Marks a JobRun failed. If attempts remain, re-enqueues with exponential
  * backoff and sets status back to PENDING/RETRYING instead of a terminal
  * FAILED — the admin "retry failed job" action is only needed once attempts
- * are exhausted.
+ * are exhausted. Returns true when another attempt was scheduled.
  */
-export async function markFailedOrRetry(jobRunId: string, jobType: JobType, payload: Record<string, unknown>, error: unknown): Promise<void> {
+export async function markFailedOrRetry(jobRunId: string, jobType: JobType, payload: Record<string, unknown>, error: unknown): Promise<boolean> {
   const message = error instanceof Error ? error.message : String(error);
   const jobRun = await prisma.jobRun.findUniqueOrThrow({ where: { id: jobRunId } });
 
@@ -40,10 +40,11 @@ export async function markFailedOrRetry(jobRunId: string, jobType: JobType, payl
     const delayMs = 2 ** jobRun.attemptCount * 2000;
     log.warn({ jobRunId, jobType, attempt: jobRun.attemptCount, delayMs }, "job failed, retrying with backoff");
     await queue.add(jobType, payload, { jobId: `${jobRunId}-retry-${jobRun.attemptCount}`, delay: delayMs, removeOnComplete: 500, removeOnFail: 500 });
-  } else {
-    await prisma.jobRun.update({ where: { id: jobRunId }, data: { status: "FAILED", error: message } });
-    log.error({ jobRunId, jobType, error: message }, "job failed permanently after exhausting retries");
+    return true;
   }
+  await prisma.jobRun.update({ where: { id: jobRunId }, data: { status: "FAILED", error: message } });
+  log.error({ jobRunId, jobType, error: message }, "job failed permanently after exhausting retries");
+  return false;
 }
 
 export async function enqueueNext(jobType: JobType, payload: Record<string, unknown> & { jobRunId?: string }): Promise<string> {

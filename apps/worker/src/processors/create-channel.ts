@@ -31,6 +31,8 @@ export interface CreateChannelPayload {
   jobRunId: string;
   channelId: string;
   prompt: string;
+  /** The user picked the name (and maybe tagline) in the wizard; the spec must use it rather than invent one. */
+  keepName?: boolean;
 }
 
 async function announce(channelId: string, stage: ChannelBuildStage, status: "IN_PROGRESS" | "COMPLETED" | "FAILED", message?: string, error?: string) {
@@ -46,13 +48,44 @@ async function announce(channelId: string, stage: ChannelBuildStage, status: "IN
   });
 }
 
+/** What the creator sees when a build fails; the real error stays in the JobRun and the logs. */
+const BUILD_FAILED_MESSAGE = "We couldn't finish building your channel. Please try again.";
+
+/**
+ * Drops whatever an earlier, failed attempt left behind so a retry starts clean — otherwise the
+ * retry trips over the version-1 spec/brand/story rows it already wrote and fails every time.
+ * Only ever runs on a channel that isn't ACTIVE yet (the API refuses to rebuild a live one), and
+ * keeps the logo picked in the wizard.
+ */
+async function resetPartialBuild(channelId: string) {
+  await prisma.$transaction([
+    prisma.episode.deleteMany({ where: { channelId } }),
+    prisma.contentPlan.deleteMany({ where: { channelId } }),
+    prisma.storyBible.deleteMany({ where: { channelId } }),
+    prisma.world.deleteMany({ where: { channelId } }),
+    prisma.character.deleteMany({ where: { channelId } }),
+    prisma.asset.deleteMany({ where: { channelId, type: { in: ["AVATAR", "BANNER"] } } }),
+    prisma.brandBible.deleteMany({ where: { channelId } }),
+    prisma.channelSpecVersion.deleteMany({ where: { channelId } }),
+  ]);
+}
+
 export async function processCreateChannel(payload: CreateChannelPayload): Promise<void> {
-  const { jobRunId, channelId, prompt } = payload;
+  const { jobRunId, channelId, prompt, keepName } = payload;
   await markRunning(jobRunId, "UNDERSTANDING_CONCEPT");
 
   try {
     await announce(channelId, "UNDERSTANDING_CONCEPT", "IN_PROGRESS");
-    const spec = await channelBrain.generateChannelSpec(prompt);
+    const channel = await prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    if (channel.status === "ACTIVE") throw new Error("Channel is already built.");
+    await resetPartialBuild(channelId);
+    const spec = await channelBrain.generateChannelSpec(prompt, keepName ? channel.name : undefined);
+    if (keepName) {
+      // Pin the user's choice even if the model drifted, since every later engine reads the spec.
+      spec.identity.channelName = channel.name;
+      spec.identity.channelNameOptions = [channel.name];
+      if (channel.tagline) spec.identity.tagline = channel.tagline;
+    }
     await prisma.channelSpecVersion.create({ data: { channelId, version: 1, sourcePrompt: prompt, spec: spec as never, isBaseline: true } });
     await prisma.channel.update({ where: { id: channelId }, data: { name: spec.identity.channelName, tagline: spec.identity.tagline, language: spec.identity.language, countryTarget: spec.identity.countryTarget } });
     await announce(channelId, "UNDERSTANDING_CONCEPT", "COMPLETED");
@@ -67,8 +100,12 @@ export async function processCreateChannel(payload: CreateChannelPayload): Promi
     await announce(channelId, "CREATING_BRAND", "IN_PROGRESS");
     const brand = await brandEngine.generate(spec);
     await prisma.brandBible.create({ data: { channelId, version: 1, data: brand as never } });
-    await Promise.all((["LOGO", "AVATAR", "BANNER"] as const).map((kind) => generateBrandAsset({ channelId, kind, brand })));
-    const avatarAsset = await prisma.asset.findFirst({ where: { channelId, type: "AVATAR" } });
+    // A logo chosen in the wizard (generated or uploaded) doubles as the avatar, so only the
+    // banner is left to generate.
+    const chosenLogo = await prisma.asset.findFirst({ where: { channelId, type: "LOGO", status: "READY" } });
+    const kinds = chosenLogo ? (["BANNER"] as const) : (["LOGO", "AVATAR", "BANNER"] as const);
+    await Promise.all(kinds.map((kind) => generateBrandAsset({ channelId, kind, brand })));
+    const avatarAsset = chosenLogo ?? (await prisma.asset.findFirst({ where: { channelId, type: "AVATAR" } }));
     if (avatarAsset) await prisma.channel.update({ where: { id: channelId }, data: { avatarAssetId: avatarAsset.id } });
     await announce(channelId, "CREATING_BRAND", "COMPLETED");
     await markProgress(jobRunId, CHANNEL_BUILD_STAGE_PROGRESS.CREATING_BRAND, "CREATING_BRAND");
@@ -196,8 +233,11 @@ export async function processCreateChannel(payload: CreateChannelPayload): Promi
     log.info({ channelId }, "channel build completed");
   } catch (err) {
     log.error({ err, channelId }, "channel build failed");
+    const willRetry = await markFailedOrRetry(jobRunId, "CREATE_CHANNEL", payload as unknown as Record<string, unknown>, err);
+    // While a retry is queued the creator keeps watching the progress screen; telling them it
+    // failed now would close their stream on a build that may still succeed.
+    if (willRetry) return;
     await prisma.channel.update({ where: { id: channelId }, data: { status: "DRAFT" } }).catch(() => undefined);
-    await announce(channelId, "UNDERSTANDING_CONCEPT", "FAILED", undefined, err instanceof Error ? err.message : String(err));
-    await markFailedOrRetry(jobRunId, "CREATE_CHANNEL", payload as unknown as Record<string, unknown>, err);
+    await announce(channelId, "UNDERSTANDING_CONCEPT", "FAILED", undefined, BUILD_FAILED_MESSAGE);
   }
 }

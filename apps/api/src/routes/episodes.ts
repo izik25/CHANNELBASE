@@ -1,10 +1,11 @@
 import type { FastifyInstance } from "fastify";
-import { prisma } from "@channelbase/database";
+import { Prisma, prisma } from "@channelbase/database";
 import { env } from "@channelbase/config";
 import { CostCalculator } from "@channelbase/ai";
 import { EPISODE_PIPELINE_ORDER } from "@channelbase/shared";
 import { HttpError } from "../plugins/error-handler.js";
 import { createAndEnqueueJobRun } from "../services/job-service.js";
+import { claimVideoForEpisode, getVideoQuota } from "../services/subscription-service.js";
 import { subscribeToEpisodeProgress, type EpisodeProgressEvent } from "../lib/pubsub.js";
 
 async function getOwnedEpisodeOrThrow(episodeId: string, userId: string, role: "USER" | "ADMIN") {
@@ -40,12 +41,17 @@ export default async function episodeRoutes(app: FastifyInstance) {
     }
 
     const body = (request.body ?? {}) as { platformAccountId?: string; publishAt?: string };
+    // Default to the YouTube channel connected to this episode's channel; a "pending:" account is
+    // still waiting for its YouTube channel to be created and can't receive uploads.
     const platformAccount = body.platformAccountId
       ? await prisma.platformAccount.findUnique({ where: { id: body.platformAccountId } })
-      : await prisma.platformAccount.findFirst({ where: { userId: request.user!.id, platform: "YOUTUBE" }, orderBy: { connectedAt: "desc" } });
+      : await prisma.platformAccount.findFirst({
+          where: { channelId: episode.channelId, platform: "YOUTUBE", NOT: { externalAccountId: { startsWith: "pending:" } } },
+          orderBy: { connectedAt: "desc" },
+        });
 
-    if (!platformAccount || platformAccount.userId !== request.user!.id) {
-      throw new HttpError(400, "Connect a YouTube account in Settings before publishing.");
+    if (!platformAccount || platformAccount.userId !== request.user!.id || platformAccount.externalAccountId.startsWith("pending:")) {
+      throw new HttpError(400, "Connect this channel to YouTube (the YouTube tab) before publishing.");
     }
 
     await prisma.episode.update({ where: { id }, data: { status: "SCHEDULED" } });
@@ -72,10 +78,15 @@ export default async function episodeRoutes(app: FastifyInstance) {
     if (NON_STARTABLE_STATUSES.has(episode.status) || episode.status === "READY") {
       throw new HttpError(409, `Episode is already in progress or complete (status: ${episode.status}).`);
     }
+    if (request.user!.role !== "ADMIN") await claimVideoForEpisode(episode);
 
-    await prisma.episode.update({ where: { id }, data: { status: "PLANNED", lastError: null } });
+    // Retrying a failed episode that already has its script and scenes resumes from the
+    // visuals stage; stages reuse every asset that's already READY, so only what failed
+    // is generated (and paid for) again. A fresh episode starts with the script.
+    const resume = episode.status === "FAILED" && (await prisma.scene.count({ where: { episodeId: id, directorSpec: { not: Prisma.DbNull } } })) > 0;
+    await prisma.episode.update({ where: { id }, data: { status: resume ? "ASSET_GENERATION" : "PLANNED", lastError: null } });
     const jobRun = await createAndEnqueueJobRun({
-      jobType: "GENERATE_SCRIPT",
+      jobType: resume ? "GENERATE_IMAGE" : "GENERATE_SCRIPT",
       entityId: episode.id,
       channelId: episode.channelId,
       episodeId: episode.id,
@@ -83,7 +94,8 @@ export default async function episodeRoutes(app: FastifyInstance) {
       idempotencyKey: `generate-episode:${episode.id}:${Date.now()}`,
     });
 
-    return reply.code(202).send({ jobRunId: jobRun.id });
+    // Lets the web app say how many videos are left after this one.
+    return reply.code(202).send({ jobRunId: jobRun.id, videoQuota: await getVideoQuota(episode.channel.userId) });
   });
 
   app.post("/episodes/:id/assets/:assetId/regenerate", async (request, reply) => {

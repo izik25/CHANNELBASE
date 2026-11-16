@@ -29,6 +29,20 @@ export class FFmpegService {
     return availability;
   }
 
+  /** Media duration in seconds via ffprobe, or null if it can't be read. */
+  probeDuration(filePath: string): Promise<number | null> {
+    return new Promise((resolve) => {
+      const child = spawn("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", filePath]);
+      let out = "";
+      child.stdout.on("data", (d) => (out += String(d)));
+      child.on("error", () => resolve(null));
+      child.on("exit", () => {
+        const value = Number.parseFloat(out.trim());
+        resolve(Number.isFinite(value) && value > 0 ? value : null);
+      });
+    });
+  }
+
   run(args: string[]): Promise<RunResult> {
     log.debug({ args }, "running ffmpeg");
     return new Promise((resolve, reject) => {

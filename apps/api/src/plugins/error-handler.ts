@@ -10,6 +10,8 @@ class HttpError extends Error {
   constructor(
     public readonly statusCode: number,
     message: string,
+    /** Machine-readable reason the web app can branch on (e.g. opening the plans dialog). */
+    public readonly code?: string,
   ) {
     super(message);
     this.name = "HttpError";
@@ -24,7 +26,7 @@ async function errorHandlerPlugin(app: FastifyInstance) {
       return reply.code(400).send({ error: "Validation failed.", details: error.flatten() });
     }
     if (error instanceof HttpError) {
-      return reply.code(error.statusCode).send({ error: error.message });
+      return reply.code(error.statusCode).send({ error: error.message, ...(error.code && { code: error.code }) });
     }
     if (error instanceof InsufficientCreditsError) {
       return reply.code(402).send({ error: error.message });

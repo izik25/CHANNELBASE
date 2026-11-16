@@ -4,6 +4,7 @@ import { createLogger } from "@channelbase/logger";
 import { markCompleted, markFailedOrRetry, markRunning, enqueueNext } from "../lib/job-run.js";
 import { publishEpisodeProgress } from "../lib/pubsub.js";
 import { generateSceneImageAsset } from "../services/asset-generation.js";
+import { mapWithConcurrency } from "../lib/concurrency.js";
 
 const log = createLogger("worker:generate-image");
 
@@ -29,6 +30,7 @@ export async function processGenerateImage(payload: GenerateImagePayload): Promi
         sceneId: asset.sceneId,
         directorSpec: asset.scene.directorSpec as unknown as DirectorSpec,
         brand: (await currentBrand(asset.channelId))!,
+        force: true,
       });
       await markCompleted(jobRunId, { regenerated: asset.id });
       return;
@@ -42,12 +44,11 @@ export async function processGenerateImage(payload: GenerateImagePayload): Promi
     if (!brand) throw new Error("Channel has no BrandBible — cannot generate on-brand images.");
 
     const scenes = await prisma.scene.findMany({ where: { episodeId }, orderBy: { sceneNumber: "asc" } });
-    let failures = 0;
-    for (const scene of scenes) {
-      if (!scene.directorSpec) continue;
-      const asset = await generateSceneImageAsset({ channelId: episode.channelId, episodeId, sceneId: scene.id, directorSpec: scene.directorSpec as unknown as DirectorSpec, brand });
-      if (asset.status === "FAILED") failures += 1;
-    }
+    // Scenes are independent, and real image generation takes ~1 minute each.
+    const results = await mapWithConcurrency(scenes.filter((s) => s.directorSpec), 4, (scene) =>
+      generateSceneImageAsset({ channelId: episode.channelId, episodeId, sceneId: scene.id, directorSpec: scene.directorSpec as unknown as DirectorSpec, brand }),
+    );
+    const failures = results.filter((asset) => asset.status === "FAILED").length;
 
     log.info({ episodeId, sceneCount: scenes.length, failures }, "scene image generation pass complete");
     await markCompleted(jobRunId, { sceneCount: scenes.length, failures });

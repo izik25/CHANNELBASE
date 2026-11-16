@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Sparkles, LogOut, ShieldCheck, Coins } from "lucide-react";
+import { Sparkles, LogOut, ShieldCheck, Film, UserCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 
@@ -22,10 +22,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           <div className="flex items-center gap-3">
             {user && (
-              <div className="hidden items-center gap-1.5 rounded-full border border-border bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground sm:flex">
-                <Coins className="h-3.5 w-3.5 text-accent" />
-                {Math.round(user.creditBalance).toLocaleString()} credits
-              </div>
+              <Link
+                href="/profile"
+                title={user.videoQuota ? `${user.videoQuota.planName} plan · ${user.videoQuota.used} of ${user.videoQuota.limit} videos used` : "Choose a plan"}
+                className="hidden items-center gap-1.5 rounded-full border border-border bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground hover:bg-secondary/70 sm:flex"
+              >
+                <Film className="h-3.5 w-3.5 text-accent" />
+                {user.videoQuota ? `${user.videoQuota.remaining} / ${user.videoQuota.limit} videos left` : "No plan"}
+              </Link>
             )}
             {user?.role === "ADMIN" && (
               <Button variant="ghost" size="sm" onClick={() => router.push("/admin")}>
@@ -33,13 +37,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Admin
               </Button>
             )}
-            <span className="hidden text-sm text-muted-foreground sm:inline">{user?.email}</span>
+            {user && (
+              <Link href="/profile" className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" title="My profile">
+                <UserCircle className="h-5 w-5" />
+                <span className="hidden sm:inline">{user.email}</span>
+              </Link>
+            )}
             <Button
               variant="ghost"
               size="icon"
               onClick={async () => {
                 await logout();
-                router.push("/login");
+                router.push("/");
               }}
             >
               <LogOut className="h-4 w-4" />

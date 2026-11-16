@@ -2,74 +2,105 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "@channelbase/database";
 import { CreditService } from "@channelbase/ai";
-import { env } from "@channelbase/config";
+import { env, realProvidersEnabled } from "@channelbase/config";
 import { providerRouter } from "../lib/providers.js";
 import { HttpError } from "../plugins/error-handler.js";
+import { applySuccessfulPayment, getCurrentSubscription, getVideoQuota } from "../services/subscription-service.js";
 
 const checkoutSchema = z.object({ planId: z.string().min(1) });
 
 export default async function billingRoutes(app: FastifyInstance) {
+  // Public: the landing page's pricing section shows these to visitors before they sign up.
+  app.get("/billing/plans", async () => ({
+    plans: await prisma.plan.findMany({
+      where: { videosPerMonth: { gt: 0 } },
+      orderBy: { priceUsd: "asc" },
+      select: { id: true, name: true, priceUsd: true, videosPerMonth: true, features: true },
+    }),
+  }));
+
   app.get("/billing", { onRequest: [app.authenticate] }, async (request) => {
     const userId = request.user!.id;
-    const [plans, wallet, subscription] = await Promise.all([
-      prisma.plan.findMany({ orderBy: { priceUsd: "asc" } }),
+    const [plans, wallet, subscription, videoQuota] = await Promise.all([
+      // Plans without a video allowance are legacy rows; they can't be bought anymore.
+      prisma.plan.findMany({ where: { videosPerMonth: { gt: 0 } }, orderBy: { priceUsd: "asc" } }),
       new CreditService().getOrCreateWallet(userId),
-      prisma.subscription.findFirst({ where: { userId, status: "ACTIVE" }, include: { plan: true }, orderBy: { createdAt: "desc" } }),
+      getCurrentSubscription(userId),
+      getVideoQuota(userId),
     ]);
-    return { plans, creditBalance: Number(wallet.balance), subscription, billingProvider: providerRouter.billing.name, isMockBilling: providerRouter.billing.isMock };
+    return {
+      plans,
+      creditBalance: Number(wallet.balance),
+      subscription,
+      videoQuota,
+      billingProvider: providerRouter.billing.name,
+      isMockBilling: providerRouter.billing.isMock,
+    };
   });
 
   app.post("/billing/checkout", { onRequest: [app.authenticate] }, async (request) => {
     const { planId } = checkoutSchema.parse(request.body);
     const plan = await prisma.plan.findUnique({ where: { id: planId } });
-    if (!plan) throw new HttpError(404, "Plan not found.");
+    if (!plan || plan.videosPerMonth === 0) throw new HttpError(404, "Plan not found.");
 
     const user = await prisma.user.findUniqueOrThrow({ where: { id: request.user!.id } });
+    // A free mock plan is harmless while generation is mocked too, but with real AI providers it
+    // would hand anyone paid video production for nothing.
+    if (providerRouter.billing.isMock && realProvidersEnabled() && env.NODE_ENV === "production" && !env.ALLOW_MOCK_BILLING && user.role !== "ADMIN") {
+      throw new HttpError(503, "Payments are opening soon — plans can't be purchased just yet.", "PAYMENTS_UNAVAILABLE");
+    }
+    const current = await getCurrentSubscription(user.id);
+    if (current?.status === "ACTIVE" && current.planId === plan.id) throw new HttpError(409, `You're already on the ${plan.name} plan.`);
+
     const session = await providerRouter.billing.createCheckoutSession({
       userId: user.id,
       userEmail: user.email,
+      userName: user.name ?? undefined,
       planId: plan.id,
-      successUrl: `${env.APP_URL}/settings/billing?checkout=success`,
-      cancelUrl: `${env.APP_URL}/settings/billing?checkout=cancelled`,
+      planName: plan.name,
+      priceUsd: Number(plan.priceUsd),
+      // The payment page runs inside the web app's checkout dialog; /billing/complete tells it the outcome.
+      successUrl: `${env.APP_URL}/billing/complete?status=success`,
+      cancelUrl: `${env.APP_URL}/billing/complete?status=cancelled`,
+      webhookUrl: `${env.API_URL}/billing/webhook`,
     });
 
-    // MockBillingProvider grants the subscription immediately since there's no real payment step to wait on.
+    // MockBillingProvider has no real payment step to wait on, so the charge "succeeds" right away.
     if (providerRouter.billing.isMock) {
-      await prisma.subscription.updateMany({ where: { userId: user.id, status: "ACTIVE" }, data: { status: "CANCELED" } });
-      await prisma.subscription.create({
-        data: {
-          userId: user.id,
-          planId: plan.id,
-          status: "ACTIVE",
-          billingProvider: "mock",
-          externalSubscriptionId: session.sessionId,
-          currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        },
+      await applySuccessfulPayment(providerRouter.billing, {
+        type: "payment.succeeded",
+        externalPaymentId: session.sessionId,
+        externalSubscriptionId: session.sessionId,
+        userId: user.id,
+        planId: plan.id,
+        amount: Number(plan.priceUsd),
+        currency: "USD",
       });
-      await new CreditService().grant(user.id, plan.creditsPerMonth, "SUBSCRIPTION_GRANT", `Subscribed to ${plan.name}`);
     }
 
-    return { checkoutUrl: session.checkoutUrl };
+    return { checkoutUrl: session.checkoutUrl, completed: providerRouter.billing.isMock };
   });
 
   app.post("/billing/cancel", { onRequest: [app.authenticate] }, async (request) => {
-    const subscription = await prisma.subscription.findFirst({ where: { userId: request.user!.id, status: "ACTIVE" } });
-    if (!subscription) throw new HttpError(404, "No active subscription to cancel.");
-    if (subscription.externalSubscriptionId) {
+    const subscription = await getCurrentSubscription(request.user!.id);
+    if (!subscription || subscription.status !== "ACTIVE") throw new HttpError(404, "No active subscription to cancel.");
+    if (subscription.externalSubscriptionId && subscription.billingProvider === providerRouter.billing.name) {
       await providerRouter.billing.cancelSubscription({ externalSubscriptionId: subscription.externalSubscriptionId });
     }
+    // Renewals stop; the videos already paid for stay usable until currentPeriodEnd.
     await prisma.subscription.update({ where: { id: subscription.id }, data: { status: "CANCELED" } });
-    return { ok: true };
+    return { ok: true, accessUntil: subscription.currentPeriodEnd };
   });
 
-  // Stripe requires the unparsed request body to verify the webhook signature — see app.ts's
-  // content-type parser, which stashes it on request.rawBody before JSON-parsing request.body.
+  // Stripe and PayPlus both sign the unparsed request body — see app.ts's content-type
+  // parser, which stashes it on request.rawBody before JSON-parsing request.body.
   app.post("/billing/webhook", async (request, reply) => {
-    const signature = request.headers["stripe-signature"] as string | undefined;
-    const event = await providerRouter.billing.parseWebhookEvent({ payload: request.rawBody ?? "", signature });
+    const event = await providerRouter.billing.parseWebhookEvent({ payload: request.rawBody ?? "", headers: request.headers });
     if (!event) return reply.send({ received: true });
 
-    if (event.type === "subscription.created" || event.type === "subscription.updated") {
+    if (event.type === "payment.succeeded") {
+      await applySuccessfulPayment(providerRouter.billing, event);
+    } else if (event.type === "subscription.created" || event.type === "subscription.updated") {
       await prisma.subscription.upsert({
         where: { externalSubscriptionId: event.externalSubscriptionId },
         update: { status: "ACTIVE" },

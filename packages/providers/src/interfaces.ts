@@ -170,12 +170,15 @@ export interface ConnectedAccountInfo {
 
 export interface PublishVideoParams {
   accessToken: string;
+  refreshToken?: string;
   videoStorageKey: string;
   title: string;
   description: string;
   tags: string[];
   thumbnailStorageKey?: string;
   publishAt?: Date;
+  /** YouTube's COPPA declaration; required to be true for content aimed at children under 13. */
+  madeForKids: boolean;
 }
 
 export interface PublishResult {
@@ -239,18 +242,29 @@ export interface BillingPlanDescriptor {
 export interface CreateCheckoutSessionParams {
   userId: string;
   userEmail: string;
+  userName?: string;
   planId: string;
+  planName: string;
+  priceUsd: number;
   successUrl: string;
   cancelUrl: string;
+  /** Server-to-server notification URL, for providers that take it per checkout (PayPlus). */
+  webhookUrl: string;
 }
+
+export type BillingWebhookEvent =
+  | { type: "subscription.created" | "subscription.updated" | "subscription.canceled"; userId: string; planId: string; externalSubscriptionId: string }
+  /**
+   * A successful charge, either the first payment of a checkout or a recurring renewal.
+   * Providers that only report charges (PayPlus) leave it to the caller to match it to a
+   * subscription: by externalSubscriptionId when known, else by userId + planId.
+   */
+  | { type: "payment.succeeded"; externalPaymentId: string; externalSubscriptionId?: string; userId?: string; planId?: string; amount: number; currency: string };
 
 export interface BillingProvider extends ProviderIdentity {
   listPlans(): Promise<BillingPlanDescriptor[]>;
   createCheckoutSession(params: CreateCheckoutSessionParams): Promise<{ checkoutUrl: string; sessionId: string }>;
   cancelSubscription(params: { externalSubscriptionId: string }): Promise<void>;
   /** Verifies + parses a webhook payload. Returns null if the event type isn't handled. */
-  parseWebhookEvent(params: { payload: string; signature: string | undefined }): Promise<
-    | { type: "subscription.created" | "subscription.updated" | "subscription.canceled"; userId: string; planId: string; externalSubscriptionId: string }
-    | null
-  >;
+  parseWebhookEvent(params: { payload: string; headers: Record<string, string | string[] | undefined> }): Promise<BillingWebhookEvent | null>;
 }

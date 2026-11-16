@@ -42,24 +42,40 @@ const envSchema = z.object({
   S3_FORCE_PATH_STYLE: booleanFromEnv(true),
   S3_PUBLIC_BASE_URL: z.string().optional(),
 
+  // One key per vendor; the per-category *_API_KEY below overrides it when set.
+  OPENAI_API_KEY: z.string().optional(),
+  REPLICATE_API_TOKEN: z.string().optional(),
+
   LLM_PROVIDER: z.enum(["anthropic", "openai", "mock"]).default("mock"),
   LLM_API_KEY: z.string().optional(),
-  LLM_MODEL: z.string().default("claude-sonnet-4-5"),
+  // Unset = the provider's default (see packages/providers/src/router/registry.ts).
+  LLM_MODEL: z.string().optional(),
+  // How hard reasoning models (gpt-5.x) think before writing; higher = better scripts, slower.
+  LLM_REASONING_EFFORT: z.enum(["minimal", "low", "medium", "high"]).default("medium"),
 
   IMAGE_PROVIDER: z.enum(["openai", "stability", "mock"]).default("mock"),
   IMAGE_API_KEY: z.string().optional(),
-  IMAGE_MODEL: z.string().default("gpt-image-1"),
+  // gpt-image-1 was retired for this account (2026-11); gpt-image-2 is the current model.
+  IMAGE_MODEL: z.string().default("gpt-image-2"),
+  IMAGE_QUALITY: z.enum(["low", "medium", "high"]).default("high"),
+  // Overrides IMAGE_PROVIDER for the wizard's logo drafts only (reusing IMAGE_API_KEY), so real
+  // logos can be on while character art, thumbnails and shots stay on the mock provider.
+  LOGO_IMAGE_PROVIDER: z.enum(["openai", "mock"]).optional(),
 
-  VIDEO_PROVIDER: z.enum(["runway", "luma", "mock"]).default("mock"),
+  VIDEO_PROVIDER: z.enum(["replicate", "runway", "mock"]).default("mock"),
   VIDEO_API_KEY: z.string().optional(),
-  VIDEO_MODEL: z.string().default("gen4_turbo"),
+  VIDEO_MODEL: z.string().optional(),
+  // Each scene's clip matches its narration up to this length; longer scenes loop the clip.
+  // Video is billed per generated second, so this is the main cost lever.
+  VIDEO_MAX_CLIP_SECONDS: z.coerce.number().int().min(4).max(30).default(15),
 
-  VOICE_PROVIDER: z.enum(["elevenlabs", "mock"]).default("mock"),
+  VOICE_PROVIDER: z.enum(["openai", "elevenlabs", "mock"]).default("mock"),
   VOICE_API_KEY: z.string().optional(),
-  VOICE_MODEL: z.string().default("eleven_multilingual_v2"),
+  VOICE_MODEL: z.string().optional(),
 
-  MUSIC_PROVIDER: z.enum(["mock"]).default("mock"),
+  MUSIC_PROVIDER: z.enum(["replicate", "mock"]).default("mock"),
   MUSIC_API_KEY: z.string().optional(),
+  MUSIC_MODEL: z.string().optional(),
 
   YOUTUBE_CLIENT_ID: z.string().optional(),
   YOUTUBE_CLIENT_SECRET: z.string().optional(),
@@ -72,9 +88,17 @@ const envSchema = z.object({
   FACEBOOK_CLIENT_ID: z.string().optional(),
   FACEBOOK_CLIENT_SECRET: z.string().optional(),
 
-  BILLING_PROVIDER: z.enum(["stripe", "mock"]).default("mock"),
+  BILLING_PROVIDER: z.enum(["payplus", "stripe", "mock"]).default("mock"),
+  // In production, mock checkout would hand out plans (and real AI spend) for free, so it
+  // only works for admins unless this is explicitly turned on.
+  ALLOW_MOCK_BILLING: booleanFromEnv(false),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  PAYPLUS_ENV: z.enum(["staging", "production"]).default("staging"),
+  PAYPLUS_API_KEY: z.string().optional(),
+  PAYPLUS_SECRET_KEY: z.string().optional(),
+  PAYPLUS_PAYMENT_PAGE_UID: z.string().optional(),
+  PAYPLUS_TERMINAL_UID: z.string().optional(),
 
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),

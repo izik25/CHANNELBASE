@@ -11,16 +11,15 @@ async function main() {
     update: {},
     create: { name: "Free", priceUsd: 0, creditsPerMonth: 100, isDefault: true, features: ["1 channel", "Mock providers", "Community support"] },
   });
-  await prisma.plan.upsert({
-    where: { name: "Creator" },
-    update: {},
-    create: { name: "Creator", priceUsd: 39, creditsPerMonth: 1500, features: ["5 channels", "Priority generation", "Email support"] },
-  });
-  await prisma.plan.upsert({
-    where: { name: "Studio" },
-    update: {},
-    create: { name: "Studio", priceUsd: 149, creditsPerMonth: 8000, features: ["Unlimited channels", "Autopilot (beta)", "Priority support"] },
-  });
+  // Same rows as the 20261102000000_video_plans migration, which is what puts them in production.
+  const videoPlans = [
+    { id: "plan_starter", name: "Starter", priceUsd: 35, creditsPerMonth: 1000, videosPerMonth: 4, features: ["4 videos a month (1 a week)", "Channel setup, logo and branding included", "Cancel anytime"] },
+    { id: "plan_growth", name: "Growth", priceUsd: 62, creditsPerMonth: 2000, videosPerMonth: 8, features: ["8 videos a month (2 a week)", "Channel setup, logo and branding included", "Cancel anytime"] },
+    { id: "plan_pro", name: "Pro", priceUsd: 88, creditsPerMonth: 3000, videosPerMonth: 12, features: ["12 videos a month (3 a week)", "Channel setup, logo and branding included", "Cancel anytime"] },
+  ];
+  for (const { id, ...plan } of videoPlans) {
+    await prisma.plan.upsert({ where: { name: plan.name }, update: plan, create: { id, ...plan } });
+  }
 
   const providerDefaults: Array<{ category: string; providerName: string; displayName: string; priority: number }> = [
     { category: "llm", providerName: "anthropic", displayName: "Anthropic Claude", priority: 0 },

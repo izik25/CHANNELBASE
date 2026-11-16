@@ -1,98 +1,137 @@
+import crypto from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { google } from "googleapis";
-import { prisma } from "@channelbase/database";
-import { env, getFeatureFlags } from "@channelbase/config";
-import { providerRouter } from "../lib/providers.js";
-import { encryptSecret } from "../lib/encryption.js";
+import { prisma, type PlatformAccount } from "@channelbase/database";
+import { env } from "@channelbase/config";
 import { HttpError } from "../plugins/error-handler.js";
 import { recordAuditLog } from "../lib/audit.js";
+import { OAUTH_STATE_TTL_SECONDS, oauthCookieAttrs, readCookie, signState, verifyState } from "../lib/oauth-state.js";
+import { getOwnedChannelOrThrow } from "../services/channel-service.js";
+import {
+  applyChannelBranding,
+  connectMockYouTubeAccount,
+  connectYouTubeAccount,
+  isPending,
+  isYouTubeConfigured,
+  resolvePendingAccount,
+  YOUTUBE_CREATE_CHANNEL_URL,
+  youtubeAuthorizationUrl,
+} from "../services/youtube-channel.js";
 
-const YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"];
+const YT_STATE_COOKIE = "cb_yt_state";
+const YT_STATE_COOKIE_ATTRS = oauthCookieAttrs("/youtube");
+
+function publicAccount(account: PlatformAccount | null) {
+  if (!account) return null;
+  const pending = isPending(account);
+  const mock = account.externalAccountId.startsWith("mock:");
+  return {
+    id: account.id,
+    status: pending ? ("pending" as const) : ("connected" as const),
+    mock,
+    channelName: account.channelName,
+    externalAccountId: pending ? null : account.externalAccountId,
+    url: pending || mock ? null : `https://www.youtube.com/channel/${account.externalAccountId}`,
+    studioUrl: pending || mock ? null : `https://studio.youtube.com/channel/${account.externalAccountId}/editing/profile`,
+    connectedAt: account.connectedAt,
+  };
+}
 
 export default async function platformAccountRoutes(app: FastifyInstance) {
-  app.addHook("onRequest", app.authenticate);
-
-  app.get("/platform-accounts", async (request) => {
+  app.get("/platform-accounts", { onRequest: [app.authenticate] }, async (request) => {
     const accounts = await prisma.platformAccount.findMany({
       where: { userId: request.user!.id },
-      select: { id: true, platform: true, channelId: true, channelName: true, externalAccountId: true, connectedAt: true },
+      include: { channel: { select: { id: true, name: true } } },
+      orderBy: { connectedAt: "desc" },
     });
-    return { accounts };
+    return { accounts: accounts.map((a) => ({ ...publicAccount(a), platform: a.platform, channel: a.channel })) };
   });
 
-  app.get("/platform-accounts/youtube/start", async (request, reply) => {
-    const realConfigured = getFeatureFlags().youtubePublishing && Boolean(env.YOUTUBE_CLIENT_ID);
-    if (realConfigured) {
-      const oauth2Client = new google.auth.OAuth2(env.YOUTUBE_CLIENT_ID, env.YOUTUBE_CLIENT_SECRET, env.YOUTUBE_REDIRECT_URI);
-      const url = oauth2Client.generateAuthUrl({
-        access_type: "offline",
-        prompt: "consent",
-        scope: YOUTUBE_SCOPES,
-        state: request.user!.id,
-      });
-      return reply.send({ authorizationUrl: url });
-    }
-
-    // No real YouTube OAuth client configured — connect instantly through the mock
-    // provider instead of a 501, so the whole publish flow (connect → publish →
-    // PublishedContent) can be exercised end-to-end without real credentials, the
-    // same "always runnable through mocks" principle every other provider follows.
-    const provider = providerRouter.getPublishingProvider("YOUTUBE", false);
-    const connected = await provider.connectAccount({ authorizationCode: "mock", redirectUri: "" });
-    await prisma.platformAccount.deleteMany({ where: { userId: request.user!.id, platform: "YOUTUBE" } });
-    const account = await prisma.platformAccount.create({
-      data: {
-        userId: request.user!.id,
-        platform: "YOUTUBE",
-        externalAccountId: connected.externalAccountId,
-        channelName: connected.channelName,
-        encryptedAccessToken: encryptSecret(connected.accessToken),
-        encryptedRefreshToken: connected.refreshToken ? encryptSecret(connected.refreshToken) : undefined,
-        tokenExpiresAt: connected.expiresAt,
-      },
-    });
-    await recordAuditLog({ userId: request.user!.id, action: "platform_account.connect", entityType: "PlatformAccount", entityId: account.id, metadata: { mock: true } });
-    return reply.send({ mock: true, account });
-  });
-
-  app.get("/platform-accounts/youtube/callback", async (request, reply) => {
-    const { code, state } = request.query as { code?: string; state?: string };
-    if (!code || !state) throw new HttpError(400, "Missing OAuth code/state.");
-
-    const provider = providerRouter.getPublishingProvider("YOUTUBE", true);
-    if (provider.isMock) {
-      throw new HttpError(501, "YouTube publishing is not configured with real credentials yet.");
-    }
-
-    const connected = await provider.connectAccount({ authorizationCode: code, redirectUri: env.YOUTUBE_REDIRECT_URI ?? "" });
-    const account = await prisma.platformAccount.upsert({
-      where: { platform_externalAccountId: { platform: "YOUTUBE", externalAccountId: connected.externalAccountId } },
-      update: {
-        encryptedAccessToken: encryptSecret(connected.accessToken),
-        encryptedRefreshToken: connected.refreshToken ? encryptSecret(connected.refreshToken) : undefined,
-        tokenExpiresAt: connected.expiresAt,
-        channelName: connected.channelName,
-      },
-      create: {
-        userId: state,
-        platform: "YOUTUBE",
-        externalAccountId: connected.externalAccountId,
-        channelName: connected.channelName,
-        encryptedAccessToken: encryptSecret(connected.accessToken),
-        encryptedRefreshToken: connected.refreshToken ? encryptSecret(connected.refreshToken) : undefined,
-        tokenExpiresAt: connected.expiresAt,
-      },
-    });
-
-    await recordAuditLog({ userId: state, action: "platform_account.connect", entityType: "PlatformAccount", entityId: account.id });
-    return reply.redirect(`${env.APP_URL}/settings/platforms?connected=youtube`);
-  });
-
-  app.delete("/platform-accounts/:id", async (request, reply) => {
+  app.delete("/platform-accounts/:id", { onRequest: [app.authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const account = await prisma.platformAccount.findUnique({ where: { id } });
     if (!account || account.userId !== request.user!.id) throw new HttpError(404, "Account not found.");
     await prisma.platformAccount.delete({ where: { id } });
+    await recordAuditLog({ userId: request.user!.id, action: "platform_account.disconnect", entityType: "PlatformAccount", entityId: id });
     return reply.code(204).send();
+  });
+
+  app.get("/channels/:id/youtube", { onRequest: [app.authenticate] }, async (request) => {
+    const { id } = request.params as { id: string };
+    await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
+    const account = await prisma.platformAccount.findFirst({ where: { channelId: id, platform: "YOUTUBE" } });
+    return { configured: isYouTubeConfigured(), createChannelUrl: YOUTUBE_CREATE_CHANNEL_URL, account: publicAccount(account) };
+  });
+
+  /**
+   * Browser navigation (not XHR) so the state cookie lands in the same browser that returns from
+   * Google — hence the ?token= auth, which the auth plugin accepts on GET.
+   */
+  app.get("/channels/:id/youtube/connect", { onRequest: [app.authenticate] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
+    const back = `${env.APP_URL}/channels/${channel.id}/youtube`;
+
+    if (!isYouTubeConfigured()) {
+      const account = await connectMockYouTubeAccount({ userId: request.user!.id, channelId: channel.id, channelName: channel.name });
+      await recordAuditLog({ userId: request.user!.id, action: "platform_account.connect", entityType: "PlatformAccount", entityId: account.id, metadata: { mock: true } });
+      return reply.redirect(`${back}?connected=1`);
+    }
+
+    const nonce = crypto.randomBytes(16).toString("hex");
+    const state = signState({ n: nonce, u: request.user!.id, c: channel.id });
+    reply.header("Set-Cookie", `${YT_STATE_COOKIE}=${nonce}; ${YT_STATE_COOKIE_ATTRS}; SameSite=Lax; Max-Age=${OAUTH_STATE_TTL_SECONDS}`);
+    return reply.redirect(youtubeAuthorizationUrl(state));
+  });
+
+  /** Google redirects here (YOUTUBE_REDIRECT_URI) — no bearer token; the signed state + cookie identify the user. */
+  app.get("/auth/youtube/callback", async (request, reply) => {
+    const { code, state, error } = request.query as { code?: string; state?: string; error?: string };
+    reply.header("Set-Cookie", `${YT_STATE_COOKIE}=; ${YT_STATE_COOKIE_ATTRS}; Max-Age=0`);
+
+    const payload = state ? verifyState<{ n: string; u: string; c: string }>(state) : null;
+    const back = (query: string) => reply.redirect(`${env.APP_URL}/channels/${payload?.c ?? ""}/youtube?${query}`);
+    if (!payload) return reply.redirect(`${env.APP_URL}/dashboard`);
+    if (error) return back(`error=${encodeURIComponent("YouTube access was not approved.")}`);
+    if (!code || readCookie(request, YT_STATE_COOKIE) !== payload.n) {
+      return back(`error=${encodeURIComponent("The connection session expired. Please try again.")}`);
+    }
+
+    const channel = await prisma.channel.findUnique({ where: { id: payload.c } });
+    if (!channel || channel.deletedAt || channel.userId !== payload.u) return reply.redirect(`${env.APP_URL}/dashboard`);
+
+    try {
+      const account = await connectYouTubeAccount({ code, userId: payload.u, channelId: channel.id });
+      await recordAuditLog({ userId: payload.u, action: "platform_account.connect", entityType: "PlatformAccount", entityId: account.id, metadata: { pending: isPending(account) } });
+      return back(isPending(account) ? "create=1" : "connected=1");
+    } catch (err) {
+      request.log.error({ err }, "youtube connect failed");
+      return back(`error=${encodeURIComponent("Connecting to YouTube failed. Please try again.")}`);
+    }
+  });
+
+  /**
+   * Polled by the YouTube page: links a pending account once the user has created their YouTube
+   * channel, and (with ?apply=1, or right after linking) pushes the channel's branding to it.
+   */
+  app.post("/channels/:id/youtube/sync", { onRequest: [app.authenticate], config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (request) => {
+    const { id } = request.params as { id: string };
+    await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
+    const { apply } = (request.body ?? {}) as { apply?: boolean };
+    const existing = await prisma.platformAccount.findFirst({ where: { channelId: id, platform: "YOUTUBE" } });
+    if (!existing) throw new HttpError(404, "This channel isn't connected to YouTube.");
+    if (existing.externalAccountId.startsWith("mock:")) return { account: publicAccount(existing), setup: [] };
+
+    const wasPending = isPending(existing);
+    let resolved;
+    try {
+      resolved = await resolvePendingAccount(existing);
+    } catch (err) {
+      request.log.error({ err }, "youtube sync failed");
+      throw new HttpError(502, "YouTube didn't respond. Please try again, or reconnect.");
+    }
+    const { account, ytChannel } = resolved;
+    const linkedNow = wasPending && !isPending(account);
+    const setup = ytChannel && (apply || linkedNow) ? await applyChannelBranding(account, ytChannel) : [];
+    return { account: publicAccount(account), ytTitle: ytChannel?.snippet?.title ?? null, setup };
   });
 }

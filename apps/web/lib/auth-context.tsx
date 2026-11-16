@@ -4,12 +4,24 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { api, setToken } from "./api-client";
 
+/** This billing period's video allowance; null when the user has no plan. */
+export interface VideoQuota {
+  used: number;
+  limit: number;
+  remaining: number;
+  planName: string;
+  status: "ACTIVE" | "CANCELED";
+  periodEnd: string;
+}
+
 export interface CurrentUser {
   id: string;
   email: string;
   name: string | null;
   role: "USER" | "ADMIN";
   creditBalance: number;
+  createdAt: string;
+  videoQuota: VideoQuota | null;
 }
 
 interface AuthContextValue {

@@ -22,6 +22,7 @@ export * from "./publishing/stubs.js";
 
 export * from "./billing/mock.js";
 export * from "./billing/stripe.js";
+export * from "./billing/payplus.js";
 
 export * from "./storage/local.js";
 export * from "./storage/s3.js";
@@ -29,3 +30,5 @@ export * from "./storage/factory.js";
 
 export * from "./router/provider-router.js";
 export * from "./router/registry.js";
+
+export * from "./util/logo.js";

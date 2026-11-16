@@ -11,6 +11,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SocialLoginButtons } from "@/components/social-login-buttons";
 import { LegalNotice } from "@/components/legal";
+import { savePendingIntent } from "@/lib/pending-intent";
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -27,6 +28,7 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       await register(email, password, name || undefined);
+      savePendingIntent({}); // the dashboard opens the plans for new accounts
       router.push("/dashboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong.");

@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ZodType } from "zod";
 import { createLogger } from "@channelbase/logger";
+import { describeSchema } from "../util/describe-schema.js";
 import type { AnalyzeParams, GenerateStructuredParams, GenerateTextParams, LLMProvider } from "../interfaces.js";
 
 const log = createLogger("provider:llm:anthropic");
@@ -47,8 +48,10 @@ export class AnthropicLLMProvider implements LLMProvider {
 
   async generateStructured<T>({ systemPrompt, prompt, schema, maxTokens = 4096, temperature = 0.7 }: GenerateStructuredParams<T>): Promise<T> {
     const jsonInstruction =
-      "Respond with ONLY a single valid JSON object matching the requested structure. " +
-      "Do not include markdown code fences, explanations, or any text outside the JSON object.";
+      "Respond with ONLY a single valid JSON object of exactly this TypeScript type — these field names, nesting and " +
+      "allowed values; fields marked ? may be omitted, every other field is required:\n\n" +
+      describeSchema(schema as never) +
+      "\n\nDo not include markdown code fences, explanations, or any text outside the JSON object.";
 
     let lastError: unknown;
     for (let attempt = 0; attempt < 2; attempt++) {

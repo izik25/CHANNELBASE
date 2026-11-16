@@ -57,12 +57,13 @@ export class StripeBillingProvider implements BillingProvider {
     await this.client.subscriptions.cancel(params.externalSubscriptionId);
   }
 
-  async parseWebhookEvent(params: { payload: string; signature: string | undefined }): ReturnType<BillingProvider["parseWebhookEvent"]> {
-    if (!this.webhookSecret || !params.signature) {
+  async parseWebhookEvent(params: { payload: string; headers: Record<string, string | string[] | undefined> }): ReturnType<BillingProvider["parseWebhookEvent"]> {
+    const signature = params.headers["stripe-signature"];
+    if (!this.webhookSecret || typeof signature !== "string") {
       log.warn("received webhook without signature/secret configured — ignoring");
       return null;
     }
-    const event = this.client.webhooks.constructEvent(params.payload, params.signature, this.webhookSecret);
+    const event = this.client.webhooks.constructEvent(params.payload, signature, this.webhookSecret);
     switch (event.type) {
       case "customer.subscription.created": {
         const sub = event.data.object as Stripe.Subscription;

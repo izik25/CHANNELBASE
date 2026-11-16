@@ -23,6 +23,9 @@ export async function createAndEnqueueJobRun(params: CreateJobRunParams) {
   if (params.idempotencyKey) {
     const existing = await prisma.jobRun.findUnique({ where: { idempotencyKey: params.idempotencyKey } });
     if (existing && existing.status !== "FAILED") return existing;
+    // The key is unique, so a failed run has to give it up before a fresh run can take it
+    // (e.g. "Try again" after a channel build failed).
+    if (existing) await prisma.jobRun.update({ where: { id: existing.id }, data: { idempotencyKey: `${params.idempotencyKey}:failed:${existing.id}` } });
   }
 
   const jobRun = await prisma.jobRun.create({

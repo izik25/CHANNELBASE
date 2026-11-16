@@ -15,17 +15,13 @@ import type {
 const log = createLogger("provider:publishing:youtube");
 
 /**
- * Real YouTube Data API v3 adapter. Requires a Google Cloud OAuth client with
- * the YouTube Data API enabled and the following scopes granted on connect:
- *   - https://www.googleapis.com/auth/youtube.upload
- *   - https://www.googleapis.com/auth/youtube.readonly
+ * Real YouTube Data API v3 adapter, used for uploads. Connecting accounts (OAuth, detecting a
+ * newly created channel, pushing branding) lives in apps/api/src/services/youtube-channel.ts.
  *
  * Activation steps:
  *   1. Create OAuth 2.0 credentials in Google Cloud Console, enable "YouTube Data API v3".
  *   2. Set YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REDIRECT_URI in .env.
  *   3. Set FEATURE_YOUTUBE_PUBLISHING=true.
- *   4. Wire the OAuth consent redirect in apps/api (see routes/platform-accounts.ts) to
- *      request the scopes above, then call connectAccount() with the returned code.
  *
  * getAnalytics() requires the separate YouTube Analytics API (scope
  * https://www.googleapis.com/auth/yt-analytics.readonly) which is NOT wired here —
@@ -83,7 +79,8 @@ export class YouTubePublishingProvider implements PublishingProvider {
 
   private async upload(params: PublishVideoParams, privacyStatus: "public" | "private", publishAt?: Date): Promise<PublishResult> {
     const oauth2Client = this.oauthClient();
-    oauth2Client.setCredentials({ access_token: params.accessToken });
+    // With a refresh token, googleapis renews an expired access token on its own.
+    oauth2Client.setCredentials({ access_token: params.accessToken, refresh_token: params.refreshToken });
     const youtube = google.youtube({ version: "v3", auth: oauth2Client });
     const videoBuffer = await this.storage.get(params.videoStorageKey);
 
@@ -95,7 +92,7 @@ export class YouTubePublishingProvider implements PublishingProvider {
         status: {
           privacyStatus,
           publishAt: publishAt?.toISOString(),
-          selfDeclaredMadeForKids: false,
+          selfDeclaredMadeForKids: params.madeForKids,
         },
       },
       media: { body: bufferToStream(videoBuffer) },
@@ -105,7 +102,9 @@ export class YouTubePublishingProvider implements PublishingProvider {
     if (!videoId) throw new Error("YouTube upload succeeded but returned no video id.");
 
     if (params.thumbnailStorageKey) {
-      await this.uploadThumbnail({ accessToken: params.accessToken, externalContentId: videoId, thumbnailStorageKey: params.thumbnailStorageKey });
+      // Reuses the upload's client, whose access token may have just been refreshed.
+      const thumbnailBuffer = await this.storage.get(params.thumbnailStorageKey);
+      await youtube.thumbnails.set({ videoId, media: { body: bufferToStream(thumbnailBuffer) } });
     }
 
     return {

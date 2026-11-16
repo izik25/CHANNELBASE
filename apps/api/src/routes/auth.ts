@@ -9,11 +9,13 @@ import { signAccessToken } from "../lib/jwt.js";
 import { HttpError } from "../plugins/error-handler.js";
 import { recordAuditLog } from "../lib/audit.js";
 import { exchangeGoogleCode, googleAuthorizationUrl, isGoogleConfigured, type GoogleIdentity } from "../lib/social-login.js";
+import { OAUTH_STATE_TTL_SECONDS, oauthCookieAttrs, readCookie } from "../lib/oauth-state.js";
+import { getVideoQuota } from "../services/subscription-service.js";
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SIGNUP_BONUS_CREDITS = 200;
 const OAUTH_STATE_COOKIE = "cb_oauth_state";
-const OAUTH_STATE_TTL_SECONDS = 10 * 60;
+const OAUTH_STATE_COOKIE_ATTRS = oauthCookieAttrs();
 
 const registerSchema = z.object({
   email: z.string().email(),
@@ -62,14 +64,6 @@ async function findOrCreateGoogleUser(identity: GoogleIdentity, ipAddress?: stri
   return createUser({ email, name: identity.name, googleId: identity.googleId }, ipAddress);
 }
 
-function readCookie(request: FastifyRequest, name: string): string | undefined {
-  for (const part of request.headers.cookie?.split(";") ?? []) {
-    const [key, ...rest] = part.trim().split("=");
-    if (key === name) return decodeURIComponent(rest.join("="));
-  }
-  return undefined;
-}
-
 export default async function authRoutes(app: FastifyInstance) {
   app.post("/auth/register", async (request, reply) => {
     const body = registerSchema.parse(request.body);
@@ -101,8 +95,11 @@ export default async function authRoutes(app: FastifyInstance) {
   });
 
   app.get("/auth/me", { onRequest: [app.authenticate] }, async (request, reply) => {
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: request.user!.id } });
-    const wallet = await new CreditService().getOrCreateWallet(user.id);
+    const [user, wallet, videoQuota] = await Promise.all([
+      prisma.user.findUniqueOrThrow({ where: { id: request.user!.id } }),
+      new CreditService().getOrCreateWallet(request.user!.id),
+      getVideoQuota(request.user!.id),
+    ]);
     return reply.send({
       id: user.id,
       email: user.email,
@@ -110,6 +107,7 @@ export default async function authRoutes(app: FastifyInstance) {
       role: user.role,
       creditBalance: Number(wallet.balance),
       createdAt: user.createdAt,
+      videoQuota,
     });
   });
 
@@ -122,13 +120,13 @@ export default async function authRoutes(app: FastifyInstance) {
     }
     // Bind the OAuth `state` to this browser via a cookie (login-CSRF protection).
     const state = crypto.randomBytes(24).toString("hex");
-    reply.header("Set-Cookie", `${OAUTH_STATE_COOKIE}=${state}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=${OAUTH_STATE_TTL_SECONDS}`);
+    reply.header("Set-Cookie", `${OAUTH_STATE_COOKIE}=${state}; ${OAUTH_STATE_COOKIE_ATTRS}; SameSite=Lax; Max-Age=${OAUTH_STATE_TTL_SECONDS}`);
     return reply.redirect(googleAuthorizationUrl(state));
   });
 
   app.get("/auth/google/callback", async (request, reply) => {
     const { code, state, error } = request.query as { code?: string; state?: string; error?: string };
-    reply.header("Set-Cookie", `${OAUTH_STATE_COOKIE}=; Path=/auth; HttpOnly; Max-Age=0`);
+    reply.header("Set-Cookie", `${OAUTH_STATE_COOKIE}=; ${OAUTH_STATE_COOKIE_ATTRS}; Max-Age=0`);
     const fail = (message: string) => reply.redirect(`${env.APP_URL}/login?oauth_error=${encodeURIComponent(message)}`);
 
     // The user cancelled on Google's consent screen.

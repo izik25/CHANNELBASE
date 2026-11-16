@@ -33,7 +33,8 @@ export class OpenAIImageProvider implements ImageProvider {
   constructor(
     apiKey: string,
     private readonly storage: StorageProvider,
-    private readonly model = "gpt-image-1",
+    private readonly model = "gpt-image-2",
+    private readonly quality: "low" | "medium" | "high" = "high",
   ) {
     if (!apiKey) throw new Error("OpenAIImageProvider requires an API key. Set IMAGE_API_KEY.");
     this.client = new OpenAI({ apiKey });
@@ -48,7 +49,7 @@ export class OpenAIImageProvider implements ImageProvider {
     const size = this.nearestSupportedSize(request.width, request.height);
     const prompt = [request.prompt, request.negativePrompt ? `Avoid: ${request.negativePrompt}` : ""].filter(Boolean).join("\n");
 
-    const response = await this.client.images.generate({ model: this.model, prompt, size, n: 1 });
+    const response = await this.client.images.generate({ model: this.model, prompt, size, n: 1, quality: this.quality });
     const b64 = response.data?.[0]?.b64_json;
     if (!b64) throw new Error("OpenAI image generation returned no image data.");
 
@@ -73,7 +74,7 @@ export class OpenAIImageProvider implements ImageProvider {
         .filter(Boolean)
         .join("\n");
 
-      const response = await this.client.images.generate({ model: this.model, prompt, size: "1024x1024", n: 1 });
+      const response = await this.client.images.generate({ model: this.model, prompt, size: "1024x1024", n: 1, quality: this.quality });
       const b64 = response.data?.[0]?.b64_json;
       if (!b64) {
         log.warn({ kind }, "OpenAI returned no image data for this reference kind, skipping");

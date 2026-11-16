@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelSpecSchema, EPISODE_PIPELINE_ORDER } from "../index.js";
+import { channelSpecSchema, EPISODE_PIPELINE_ORDER, isMadeForKids } from "../index.js";
 
 const validSpec = {
   sourcePrompt: "A kids channel about space animals",
@@ -52,6 +52,24 @@ describe("channelSpecSchema", () => {
     expect(() =>
       channelSpecSchema.parse({ ...validSpec, audience: { ...validSpec.audience, targetAgeMin: -1 } }),
     ).toThrow();
+  });
+});
+
+describe("isMadeForKids", () => {
+  const spec = channelSpecSchema.parse(validSpec);
+  const withAudience = (targetAgeMin: number, targetAgeMax: number) => ({ ...spec, audience: { ...spec.audience, targetAgeMin, targetAgeMax } });
+
+  it("is true for an audience entirely under 13", () => {
+    expect(isMadeForKids(withAudience(4, 7))).toBe(true);
+  });
+
+  it("is false for teens and adults", () => {
+    expect(isMadeForKids(withAudience(13, 17))).toBe(false);
+    expect(isMadeForKids(withAudience(18, 45))).toBe(false);
+  });
+
+  it("is true whenever the content is rated KIDS", () => {
+    expect(isMadeForKids({ ...withAudience(8, 14), productionRules: { ...spec.productionRules, contentRating: "KIDS" } })).toBe(true);
   });
 });
 

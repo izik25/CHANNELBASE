@@ -1,4 +1,4 @@
-import { contentPlanDraftSchema, type ChannelSpec, type ContentPlanDraft } from "@channelbase/shared";
+import { clampVideoSeconds, contentPlanDraftSchema, MAX_VIDEO_SECONDS, type ChannelSpec, type ContentPlanDraft } from "@channelbase/shared";
 import type { LLMProvider } from "@channelbase/providers";
 
 const SYSTEM_PROMPT = `You are the Content Plan Engine. Given a ChannelSpec, produce a concrete content calendar for
@@ -20,10 +20,12 @@ export class ContentPlanEngine {
 Content pillars: ${spec.contentPillars.join(", ")}
 Series ideas: ${spec.contentStrategy.seriesIdeas.join(", ") || "none yet — invent 1-2"}
 Period: ${periodStart.toISOString().slice(0, 10)} to ${periodEnd.toISOString().slice(0, 10)} (${days} days)
-Target: ${longVideoCount} LONG_VIDEO items (~${spec.contentStrategy.episodeLengthTargetSeconds}s each) and
-${shortCount} SHORT items (~${spec.contentStrategy.shortLengthTargetSeconds}s each), spread across the period
+Target: ${longVideoCount} LONG_VIDEO items (~${clampVideoSeconds(spec.contentStrategy.episodeLengthTargetSeconds)}s each) and
+${shortCount} SHORT items (~${clampVideoSeconds(spec.contentStrategy.shortLengthTargetSeconds)}s each), spread across the period
 on these days when possible: ${spec.publishingStrategy.bestPublishingDays.join(", ") || "any"}.
 
+Every video is at most ${MAX_VIDEO_SECONDS} seconds long: no item's targetDurationSeconds may exceed ${MAX_VIDEO_SECONDS}, so pick
+ideas that land in under a minute.
 Generate exactly ${longVideoCount + shortCount} items total (periodStart/periodEnd should match the period above).`;
 
     const draft = await this.llm.generateStructured({
@@ -32,6 +34,7 @@ Generate exactly ${longVideoCount + shortCount} items total (periodStart/periodE
       schema: contentPlanDraftSchema,
       maxTokens: 4096,
     });
-    return contentPlanDraftSchema.parse(draft);
+    const plan = contentPlanDraftSchema.parse(draft);
+    return { ...plan, items: plan.items.map((item) => ({ ...item, targetDurationSeconds: clampVideoSeconds(item.targetDurationSeconds) })) };
   }
 }

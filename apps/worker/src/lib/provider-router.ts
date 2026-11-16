@@ -1,6 +1,6 @@
 import { prisma } from "@channelbase/database";
 import { buildProviderRegistry, createStorageProvider, ProviderRouter, type ChainResolver } from "@channelbase/providers";
-import { getDefaultProviderRouting } from "@channelbase/config";
+import { enforceSelectedProvider, getDefaultProviderRouting } from "@channelbase/config";
 import { createLogger } from "@channelbase/logger";
 
 const log = createLogger("worker:provider-router");
@@ -20,7 +20,7 @@ function createDbChainResolver(): ChainResolver {
         where: { category, enabled: true },
         orderBy: { priority: "asc" },
       });
-      if (rows.length > 0) return rows.map((r) => r.providerName);
+      if (rows.length > 0) return enforceSelectedProvider(category, rows.map((r) => r.providerName));
     } catch (err) {
       log.warn({ err, category }, "failed to read ProviderConfig from DB, using static defaults");
     }

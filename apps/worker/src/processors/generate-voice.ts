@@ -27,7 +27,7 @@ export async function processGenerateVoice(payload: GenerateVoicePayload): Promi
     if (payload.assetId) {
       const asset = await prisma.asset.findUniqueOrThrow({ where: { id: payload.assetId }, include: { scene: true } });
       if (!asset.sceneId || !asset.scene) throw new Error("Asset has no associated scene to regenerate voice from.");
-      await generateSceneVoiceAsset({ channelId: asset.channelId, episodeId, sceneId: asset.sceneId, text: sceneText(asset.scene), voiceId: DEFAULT_VOICE_ID });
+      await generateSceneVoiceAsset({ channelId: asset.channelId, episodeId, sceneId: asset.sceneId, text: sceneText(asset.scene), voiceId: DEFAULT_VOICE_ID, force: true });
       await markCompleted(jobRunId, { regenerated: asset.id });
       return;
     }

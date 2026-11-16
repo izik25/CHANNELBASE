@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, ExternalLink, Play, RefreshCw, Send, Video, ImageIcon, Mic, Music } from "lucide-react";
-import { useRequireAuth } from "@/lib/auth-context";
+import { useAuth, useRequireAuth, type VideoQuota } from "@/lib/auth-context";
 import { useApiData } from "@/lib/hooks";
 import { api, ApiError, openEventStream } from "@/lib/api-client";
 import { AppShell } from "@/components/app-shell";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { isPlanRequiredError, PlansDialog } from "@/components/plans-dialog";
 import { formatDuration } from "@/lib/utils";
 import { EPISODE_PIPELINE_ORDER, type EpisodeStatus } from "@channelbase/shared";
 
@@ -57,12 +58,14 @@ const STARTABLE = new Set(["IDEA", "PLANNED", "FAILED"]);
 
 export default function EpisodeDetailPage() {
   const { user, loading: authLoading } = useRequireAuth();
+  const { refresh } = useAuth();
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { toast } = useToast();
   const { data, loading, reload } = useApiData<EpisodeDetail>(user ? `/episodes/${params.id}` : null);
   const [starting, setStarting] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [paywallReason, setPaywallReason] = useState<string | null>(null);
   const [liveProgress, setLiveProgress] = useState<{ status: string; progress: number; message?: string } | null>(null);
 
   // Publishing is a quick one-shot action (not the multi-stage production pipeline), so
@@ -102,10 +105,13 @@ export default function EpisodeDetailPage() {
   async function startProduction() {
     setStarting(true);
     try {
-      await api.post(`/episodes/${params.id}/generate`);
-      toast({ title: "Production started", variant: "success" });
+      const result = await api.post<{ videoQuota: VideoQuota | null }>(`/episodes/${params.id}/generate`);
+      const left = result.videoQuota;
+      toast({ title: "Production started", description: left ? `${left.remaining} of ${left.limit} videos left this month.` : undefined, variant: "success" });
+      refresh(); // the header's video counter
       reload();
     } catch (err) {
+      if (isPlanRequiredError(err)) return setPaywallReason(err.message);
       toast({ title: "Couldn't start production", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
     } finally {
       setStarting(false);
@@ -154,6 +160,12 @@ export default function EpisodeDetailPage() {
 
   return (
     <AppShell>
+      <PlansDialog
+        open={paywallReason !== null}
+        onOpenChange={(open) => !open && setPaywallReason(null)}
+        reason={paywallReason ?? undefined}
+        onSubscribed={startProduction}
+      />
       <Button variant="ghost" size="sm" className="mb-4" onClick={() => router.push(`/channels/${episode.channelId}/content`)}>
         <ArrowLeft className="h-4 w-4" /> Back to content
       </Button>
@@ -168,6 +180,9 @@ export default function EpisodeDetailPage() {
           {STARTABLE.has(episode.status) && (
             <Button onClick={startProduction} loading={starting}>
               <Play className="h-4 w-4" /> {episode.status === "FAILED" ? "Retry production" : "Start production"}
+              {episode.status !== "FAILED" && user?.role !== "ADMIN" && user?.videoQuota && (
+                <span className="ml-1 text-xs opacity-80">· uses 1 of {user.videoQuota.remaining} left</span>
+              )}
             </Button>
           )}
           {episode.status === "READY" && (

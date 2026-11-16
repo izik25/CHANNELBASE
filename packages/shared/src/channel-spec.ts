@@ -142,3 +142,14 @@ export const channelSpecDraftSchema = channelSpecSchema;
 export function parseChannelSpec(input: unknown): ChannelSpec {
   return channelSpecSchema.parse(input);
 }
+
+/** Children under this age are "kids" for YouTube's made-for-kids declaration (COPPA). */
+const MADE_FOR_KIDS_AGE_LIMIT = 13;
+
+/**
+ * Whether the channel's videos must be declared "made for kids" on YouTube: the spec rates the
+ * content KIDS, or the whole target audience is younger than 13.
+ */
+export function isMadeForKids(spec: Pick<ChannelSpec, "audience" | "productionRules">): boolean {
+  return spec.productionRules.contentRating === "KIDS" || spec.audience.targetAgeMax < MADE_FOR_KIDS_AGE_LIMIT;
+}

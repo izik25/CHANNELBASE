@@ -11,3 +11,4 @@ export * from "./generation-request.js";
 export * from "./build-progress.js";
 export * from "./production-specs.js";
 export * from "./quality.js";
+export * from "./video-length.js";

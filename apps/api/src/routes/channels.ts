@@ -6,12 +6,31 @@ import type { ChannelBuildProgressEvent } from "@channelbase/shared";
 import { CHANNEL_BUILD_STAGE_LABELS } from "@channelbase/shared";
 import { HttpError } from "../plugins/error-handler.js";
 import { getOwnedChannelOrThrow, deriveWorkingTitle } from "../services/channel-service.js";
+import { generateLogoDraft, logoDraftsLeft, saveUploadedLogo, suggestChannelNames } from "../services/channel-onboarding.js";
 import { createAndEnqueueJobRun } from "../services/job-service.js";
 import { subscribeToBuildProgress } from "../lib/pubsub.js";
 import { recordAuditLog } from "../lib/audit.js";
+import { assertCanBuildChannel } from "../services/channel-limits.js";
+
+const promptSchema = z.string().trim().min(10, "Describe your channel in a bit more detail.").max(2000);
+const channelNameSchema = z.string().trim().min(2, "Give your channel a name.").max(40, "Keep the name under 40 characters.");
+const taglineSchema = z.string().trim().max(90).nullable().optional();
 
 const createChannelSchema = z.object({
-  prompt: z.string().min(10, "Describe your channel in a bit more detail."),
+  prompt: promptSchema,
+  name: channelNameSchema.optional(),
+  tagline: taglineSchema,
+});
+
+const nameSuggestionsBodySchema = z.object({
+  prompt: promptSchema,
+  exclude: z.array(z.string()).max(30).default([]),
+});
+
+const updateChannelSchema = z.object({
+  prompt: promptSchema.optional(),
+  name: channelNameSchema.optional(),
+  tagline: taglineSchema,
 });
 
 const settingsSchema = z.object({
@@ -24,7 +43,7 @@ const settingsSchema = z.object({
 const createEpisodeSchema = z.object({
   title: z.string().min(1),
   format: z.enum(["LONG_VIDEO", "SHORT", "TRAILER", "TEASER", "COMMUNITY_POST"]).default("LONG_VIDEO"),
-  targetDurationSeconds: z.number().int().positive(),
+  targetDurationSeconds: z.number().int().positive().max(60),
   seriesId: z.string().optional(),
 });
 
@@ -36,15 +55,25 @@ export default async function channelRoutes(app: FastifyInstance) {
       where: { userId: request.user!.id, deletedAt: null },
       orderBy: { createdAt: "desc" },
     });
-    return { channels };
+    const avatarIds = channels.map((c) => c.avatarAssetId).filter((id): id is string => !!id);
+    const avatars = await prisma.asset.findMany({ where: { id: { in: avatarIds } }, select: { id: true, url: true } });
+    const avatarUrlById = new Map(avatars.map((a) => [a.id, a.url]));
+    return { channels: channels.map((c) => ({ ...c, avatarUrl: (c.avatarAssetId && avatarUrlById.get(c.avatarAssetId)) || null })) };
+  });
+
+  /** Name ideas for the new-channel wizard; nothing is saved until the user picks one. */
+  app.post("/channels/name-suggestions", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request) => {
+    const { prompt, exclude } = nameSuggestionsBodySchema.parse(request.body);
+    return { suggestions: await suggestChannelNames(prompt, exclude) };
   });
 
   app.post("/channels", async (request, reply) => {
-    const { prompt } = createChannelSchema.parse(request.body);
+    const { prompt, name, tagline } = createChannelSchema.parse(request.body);
     const channel = await prisma.channel.create({
       data: {
         userId: request.user!.id,
-        name: deriveWorkingTitle(prompt),
+        name: name ?? deriveWorkingTitle(prompt),
+        tagline: tagline ?? null,
         draftPrompt: prompt,
         status: "DRAFT",
       },
@@ -53,15 +82,48 @@ export default async function channelRoutes(app: FastifyInstance) {
     return reply.code(201).send({ channel });
   });
 
+  app.patch("/channels/:id", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
+    const body = updateChannelSchema.parse(request.body);
+    if (body.prompt && channel.status !== "DRAFT") throw new HttpError(409, "The idea can only be changed before the channel is built.");
+    const updated = await prisma.channel.update({ where: { id: channel.id }, data: { draftPrompt: body.prompt, name: body.name, tagline: body.tagline } });
+    return reply.send({ channel: updated });
+  });
+
+  app.get("/channels/:id/logo", async (request) => {
+    const { id } = request.params as { id: string };
+    await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
+    const [logo, draftsLeft] = await Promise.all([
+      prisma.asset.findFirst({ where: { channelId: id, type: "LOGO", status: "READY" }, orderBy: { createdAt: "desc" } }),
+      logoDraftsLeft(id),
+    ]);
+    return { logo, draftsLeft };
+  });
+
+  app.post("/channels/:id/logo/generate", { config: { rateLimit: { max: 6, timeWindow: "1 minute" } } }, async (request) => {
+    const { id } = request.params as { id: string };
+    const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
+    return generateLogoDraft(channel);
+  });
+
+  app.post("/channels/:id/logo", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => {
+    const { id } = request.params as { id: string };
+    await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
+    const { dataUrl } = z.object({ dataUrl: z.string().min(1) }).parse(request.body);
+    return { logo: await saveUploadedLogo(id, dataUrl) };
+  });
+
   app.get("/channels/:id", async (request) => {
     const { id } = request.params as { id: string };
     const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
-    const [latestSpec, characterCount, episodeCount] = await Promise.all([
+    const [latestSpec, characterCount, episodeCount, avatar] = await Promise.all([
       prisma.channelSpecVersion.findFirst({ where: { channelId: id }, orderBy: { version: "desc" } }),
       prisma.character.count({ where: { channelId: id, deletedAt: null } }),
       prisma.episode.count({ where: { channelId: id, deletedAt: null } }),
+      channel.avatarAssetId ? prisma.asset.findUnique({ where: { id: channel.avatarAssetId }, select: { url: true } }) : null,
     ]);
-    return { channel, latestSpec, characterCount, episodeCount };
+    return { channel: { ...channel, avatarUrl: avatar?.url ?? null }, latestSpec, characterCount, episodeCount };
   });
 
   app.delete("/channels/:id", async (request, reply) => {
@@ -76,18 +138,30 @@ export default async function channelRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string };
     const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
     if (!channel.draftPrompt) throw new HttpError(400, "This channel has no pending prompt to build from.");
-    if (channel.status === "BUILDING") throw new HttpError(409, "This channel is already building.");
+    if (channel.status === "ACTIVE") throw new HttpError(409, "This channel is already built.");
+    await assertCanBuildChannel(request.user!, channel.id);
+    if (channel.status === "BUILDING") {
+      // A channel left in BUILDING by a failed run (or a crash before it was queued) may be retried.
+      const latest = await prisma.jobRun.findFirst({ where: { channelId: channel.id, jobType: "CREATE_CHANNEL" }, orderBy: { createdAt: "desc" } });
+      if (latest && latest.status !== "FAILED") throw new HttpError(409, "This channel is already building.");
+    }
 
     await prisma.channel.update({ where: { id: channel.id }, data: { status: "BUILDING" } });
-    const jobRun = await createAndEnqueueJobRun({
-      jobType: "CREATE_CHANNEL",
-      entityId: channel.id,
-      channelId: channel.id,
-      payload: { channelId: channel.id, prompt: channel.draftPrompt },
-      idempotencyKey: `create-channel:${channel.id}`,
-    });
-
-    return reply.code(202).send({ jobRunId: jobRun.id });
+    try {
+      const jobRun = await createAndEnqueueJobRun({
+        jobType: "CREATE_CHANNEL",
+        entityId: channel.id,
+        channelId: channel.id,
+        // A name still equal to the working title was never chosen by the user, so the build may
+        // replace it with the Channel Brain's pick.
+        payload: { channelId: channel.id, prompt: channel.draftPrompt, keepName: channel.name !== deriveWorkingTitle(channel.draftPrompt) },
+        idempotencyKey: `create-channel:${channel.id}`,
+      });
+      return reply.code(202).send({ jobRunId: jobRun.id });
+    } catch (err) {
+      await prisma.channel.update({ where: { id: channel.id }, data: { status: "DRAFT" } });
+      throw err;
+    }
   });
 
   /**
@@ -182,7 +256,8 @@ export default async function channelRoutes(app: FastifyInstance) {
           label: "Channel build failed",
           progress: latestJobRun.progress,
           status: "FAILED",
-          error: latestJobRun.error ?? "Unknown error",
+          // The raw error (often a database message) stays in the JobRun for us, not the creator.
+          error: "We couldn't finish building your channel. Please try again.",
           timestamp: new Date().toISOString(),
         });
         finish();

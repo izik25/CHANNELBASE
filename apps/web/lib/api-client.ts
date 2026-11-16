@@ -55,6 +55,14 @@ export function apiUrl(path: string): string {
   return `${API_URL}${path}`;
 }
 
+/** URL for a full-page navigation to an authenticated GET endpoint (e.g. an OAuth start), which can't send headers. */
+export function authenticatedApiUrl(path: string): string {
+  const url = new URL(`${API_URL}${path}`);
+  const token = getToken();
+  if (token) url.searchParams.set("token", token);
+  return url.toString();
+}
+
 export function openEventStream(path: string, onMessage: (data: string) => void, onError?: () => void): () => void {
   const token = getToken();
   const url = new URL(`${API_URL}${path}`);

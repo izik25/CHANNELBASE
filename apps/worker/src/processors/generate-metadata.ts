@@ -6,6 +6,7 @@ import { providerRouter } from "../lib/provider-router.js";
 import { RouterBackedLLMProvider } from "../lib/llm-adapter.js";
 import { markCompleted, markFailedOrRetry, markRunning } from "../lib/job-run.js";
 import { publishEpisodeProgress } from "../lib/pubsub.js";
+import { clampVideoSeconds } from "@channelbase/shared";
 
 const log = createLogger("worker:generate-metadata");
 const llm = new RouterBackedLLMProvider(providerRouter);
@@ -44,8 +45,8 @@ export async function processGenerateMetadata(payload: GenerateMetadataPayload):
     const qualityResult = await qualityEngine.review({
       script,
       priorEpisodeSummaries: priorEpisodes.map((e) => e.summary ?? "").filter(Boolean),
-      targetDurationSeconds: episode.targetDurationSeconds,
-      actualDurationSeconds: finalAsset?.durationSeconds ?? episode.targetDurationSeconds,
+      targetDurationSeconds: clampVideoSeconds(episode.targetDurationSeconds),
+      actualDurationSeconds: finalAsset?.durationSeconds ?? clampVideoSeconds(episode.targetDurationSeconds),
       missingAssetCount,
       totalAssetCount: assets.length,
     });

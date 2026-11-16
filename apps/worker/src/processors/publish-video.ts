@@ -1,4 +1,6 @@
 import { prisma } from "@channelbase/database";
+import { decryptSecret } from "@channelbase/config";
+import { isMadeForKids, parseChannelSpec } from "@channelbase/shared";
 import { createLogger } from "@channelbase/logger";
 import { providerRouter } from "../lib/provider-router.js";
 import { markCompleted, markFailedOrRetry, markRunning } from "../lib/job-run.js";
@@ -25,19 +27,23 @@ export async function processPublishVideo(payload: PublishVideoPayload): Promise
       prisma.asset.findFirst({ where: { episodeId, type: "THUMBNAIL", status: "READY" } }),
     ]);
     if (!finalAsset?.storageKey) throw new Error("Episode has no READY final video asset to publish.");
+    const specVersion = await prisma.channelSpecVersion.findFirst({ where: { channelId: episode.channelId }, orderBy: { version: "desc" } });
+    // Without a spec there is no way to tell the audience; refusing beats a wrong COPPA declaration.
+    if (!specVersion) throw new Error("Channel has no ChannelSpec, so its made-for-kids status is unknown.");
+    const spec = parseChannelSpec(specVersion.spec);
 
     const metadata = episode.metadata as { recommendedTitle?: string; description?: string; hashtags?: string[] } | null;
     const provider = providerRouter.getPublishingProvider(account.platform, true);
-    // NOTE: this passes the stored (encrypted-at-rest) token's plaintext form — decrypting
-    // happens at the API layer before enqueueing in a full implementation; kept simple here
-    // since MockYouTubePublishingProvider ignores the token entirely.
     const publishParams = {
-      accessToken: account.encryptedAccessToken,
+      accessToken: decryptSecret(account.encryptedAccessToken),
+      // The access token is likely expired by publish time; the provider refreshes with this.
+      refreshToken: account.encryptedRefreshToken ? decryptSecret(account.encryptedRefreshToken) : undefined,
       videoStorageKey: finalAsset.storageKey,
       title: metadata?.recommendedTitle ?? episode.title,
       description: metadata?.description ?? episode.summary ?? "",
       tags: metadata?.hashtags ?? [],
       thumbnailStorageKey: thumbnail?.storageKey ?? undefined,
+      madeForKids: isMadeForKids(spec),
     };
 
     const result = payload.publishAt

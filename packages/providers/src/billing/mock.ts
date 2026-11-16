@@ -4,9 +4,9 @@ import type { BillingPlanDescriptor, BillingProvider, CreateCheckoutSessionParam
 const log = createLogger("provider:billing:mock");
 
 const DEFAULT_PLANS: BillingPlanDescriptor[] = [
-  { id: "free", name: "Free", priceUsd: 0, creditsPerMonth: 100 },
-  { id: "creator", name: "Creator", priceUsd: 39, creditsPerMonth: 1500 },
-  { id: "studio", name: "Studio", priceUsd: 149, creditsPerMonth: 8000 },
+  { id: "plan_starter", name: "Starter", priceUsd: 35, creditsPerMonth: 1000 },
+  { id: "plan_growth", name: "Growth", priceUsd: 62, creditsPerMonth: 2000 },
+  { id: "plan_pro", name: "Pro", priceUsd: 88, creditsPerMonth: 3000 },
 ];
 
 /**
