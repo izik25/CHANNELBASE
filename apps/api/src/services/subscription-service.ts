@@ -2,6 +2,7 @@ import { Prisma, prisma } from "@channelbase/database";
 import { CreditService } from "@channelbase/ai";
 import { createLogger } from "@channelbase/logger";
 import type { BillingProvider, BillingWebhookEvent } from "@channelbase/providers";
+import { activePromotion, discountedPrice, PROMOTION_PAYMENT_GRACE_MS } from "@channelbase/shared";
 import { HttpError } from "../plugins/error-handler.js";
 
 const log = createLogger("api:subscriptions");
@@ -152,7 +153,9 @@ export async function applySuccessfulPayment(provider: BillingProvider, event: P
         return;
       }
       // The amount comes from our own checkout request; a mismatch means it was tampered with.
-      if (event.currency.toUpperCase() !== "USD" || event.amount + 0.005 < Number(newPlan.priceUsd)) {
+      // During a sale (plus a day for late callbacks) the sale price is the minimum.
+      const minimum = discountedPrice(Number(newPlan.priceUsd), activePromotion(now, PROMOTION_PAYMENT_GRACE_MS));
+      if (event.currency.toUpperCase() !== "USD" || event.amount + 0.005 < minimum) {
         log.error({ externalPaymentId: event.externalPaymentId, amount: event.amount, currency: event.currency, planId: newPlan.id }, "payment amount doesn't cover the plan — not activating");
         return;
       }

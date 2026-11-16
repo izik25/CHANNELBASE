@@ -88,17 +88,6 @@ export const fr: Dictionary = {
       "La création d'un compte est gratuite. Vous choisissez une formule quand vous voulez que nous produisions des vidéos.",
       "Les formules payantes sont facturées chaque mois en dollars américains via PayPlus, notre prestataire de paiement. Vous pouvez résilier à tout moment ; vous gardez l'accès jusqu'à la fin de la période déjà payée.",
     ],
-    foundingTitle: "Les 100 fondateurs",
-    foundingBody: "Nous ouvrons ChannelBase avec une offre membre fondateur pour les 100 premiers clients. Inscrivez-vous sur la liste et nous vous enverrons les conditions par e-mail avant le jour du lancement. Vous pouvez aussi commencer gratuitement dès aujourd'hui et enregistrer votre idée de chaîne.",
-    foundingEmailLabel: "Adresse e-mail",
-    foundingEmailPlaceholder: "vous@exemple.com",
-    foundingSubmit: "Rejoindre la liste des fondateurs",
-    foundingSuccess: "Vous êtes sur la liste. Nous vous écrirons à cette adresse avec l'offre fondateur et un lien pour commencer.",
-    foundingAlready: "Cette adresse est déjà sur la liste. Nous vous écrirons avec l'offre fondateur et un lien pour commencer.",
-    foundingInvalid: "Saisissez une adresse e-mail valide.",
-    foundingFailed: "Impossible de vous ajouter à la liste. Veuillez réessayer.",
-    foundingFine: "Pas de spam. Désinscription possible à tout moment. Ceci n'est pas un paiement.",
-    foundingStartFree: "Ou commencez gratuitement maintenant",
     ctaTitle: "Prêt à lancer votre chaîne ?",
     ctaText: "Décrivez-la en une phrase. Nous nous occupons du nom, de l'identité, du plan et des vidéos.",
     ctaButton: "Commencer avec votre idée",
@@ -281,6 +270,14 @@ export const fr: Dictionary = {
     privacyPolicy: "Politique de confidentialité",
     lastUpdated: "Dernière mise à jour : {date}",
     englishOnly: "Ce document est pour l'instant disponible en anglais uniquement.",
+  },
+
+  promo: {
+    bar: "Black Friday : -{percent} % sur toutes les formules, pendant toute la durée de votre abonnement. Jusqu'au {date}.",
+    badge: "Black Friday · -{percent} %",
+    note: "Prix Black Friday garanti : -{percent} % chaque mois tant que votre abonnement reste actif. Offre valable jusqu'au {date}.",
+    regular: "Prix normal {price}",
+    cta: "Voir les formules",
   },
 
   footer: {

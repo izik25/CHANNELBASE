@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BarChart3, CalendarDays, Check, Clapperboard, Crown, Palette, ShieldCheck, Sparkles, Users, Youtube } from "lucide-react";
+import { BarChart3, CalendarDays, Check, Clapperboard, Palette, ShieldCheck, Sparkles, Tag, Users, Youtube } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { clearPendingIntent, savePendingIntent, type PendingIntent } from "@/lib/pending-intent";
 import { useI18n } from "@/lib/i18n/provider";
@@ -15,9 +15,10 @@ import { SiteFooter } from "@/components/site-footer";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { promotionLastDay, type PublicPromotion } from "@/lib/promotion";
+import { PlanPrice } from "@/components/plan-price";
 import { DemoSection, type DemoConfig, type SampleChannelConfig } from "./demo";
 import { FaqList } from "./faq-list";
-import { FoundingForm } from "./founding-form";
 
 const FEATURE_ICONS = [Palette, Users, CalendarDays, Clapperboard, Youtube, BarChart3];
 const POPULAR_PLAN_NAME = "Growth";
@@ -35,15 +36,26 @@ function focusPrompt() {
  * link previews and visitors without JavaScript get the full page; the idea prompt, the sign-up
  * dialog and the waitlist form come alive after hydration.
  */
-export function Landing({ plans, demo, sample }: { plans: Plan[]; demo: DemoConfig; sample: SampleChannelConfig }) {
+export function Landing({
+  plans,
+  promotion,
+  demo,
+  sample,
+}: {
+  plans: Plan[];
+  /** The running sale (shared/promotions.ts), or null. Checkout applies it on the server. */
+  promotion: PublicPromotion | null;
+  demo: DemoConfig;
+  sample: SampleChannelConfig;
+}) {
   const { user } = useAuth();
   const router = useRouter();
   const i18n = useI18n();
-  const { t, f, rich } = i18n;
+  const { t, f, rich, locale } = i18n;
   const l = t.landing;
   const [auth, setAuth] = useState<AuthMode | null>(null);
   const prompt = useRef("");
-  const getPrompt = useCallback(() => prompt.current, []);
+  const promoVars = promotion ? { percent: promotion.percentOff, date: promotionLastDay(promotion, locale) } : null;
 
   // Signed-in visitors belong in the app.
   useEffect(() => {
@@ -83,6 +95,15 @@ export function Landing({ plans, demo, sample }: { plans: Plan[]; demo: DemoConf
 
   return (
     <div className="min-h-screen bg-background">
+      {promoVars && (
+        <div className="bg-primary px-4 py-2 text-center text-sm font-medium text-primary-foreground">
+          <Tag className="me-1.5 inline h-4 w-4 align-[-3px]" aria-hidden />
+          {f(t.promo.bar, promoVars)}{" "}
+          <a href="#pricing" className="whitespace-nowrap underline underline-offset-2">
+            {t.promo.cta}
+          </a>
+        </div>
+      )}
       <SiteHeader
         actions={
           <>
@@ -191,6 +212,12 @@ export function Landing({ plans, demo, sample }: { plans: Plan[]; demo: DemoConf
           <div className="mx-auto mb-10 max-w-2xl text-center">
             <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{l.pricingTitle}</h2>
             <p className="mt-2 text-muted-foreground">{l.pricingSubtitle}</p>
+            {promoVars && (
+              <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-primary/10 px-4 py-1.5 text-sm font-medium text-primary">
+                <Tag className="h-4 w-4 shrink-0" aria-hidden />
+                {f(t.promo.note, promoVars)}
+              </p>
+            )}
           </div>
           <div className="mx-auto grid max-w-4xl grid-cols-1 gap-4 sm:grid-cols-3">
             {plans.map((plan) => {
@@ -201,10 +228,8 @@ export function Landing({ plans, demo, sample }: { plans: Plan[]; demo: DemoConf
                     <h3 className="font-semibold">{plan.name}</h3>
                     {popular && <Badge>{t.plans.mostPopular}</Badge>}
                   </div>
-                  <p className="text-4xl font-bold">
-                    ${Number(plan.priceUsd).toFixed(0)}
-                    <span className="text-sm font-normal text-muted-foreground">{t.common.perMonth}</span>
-                  </p>
+                  {promoVars && <p className="-mb-2 text-xs font-semibold text-primary">{f(t.promo.badge, promoVars)}</p>}
+                  <PlanPrice priceUsd={plan.priceUsd} promotion={promotion} className="text-4xl" />
                   <ul className="flex flex-1 flex-col gap-2 text-sm">
                     {planFeatures(plan, i18n).map((feature) => (
                       <li key={feature} className="flex gap-2">
@@ -237,22 +262,6 @@ export function Landing({ plans, demo, sample }: { plans: Plan[]; demo: DemoConf
             ))}
           </ul>
 
-          {/* Founding 100: next to the plans, not a fourth paid card. */}
-          <div id="founding" className="mx-auto mt-10 max-w-4xl scroll-mt-16 rounded-xl border border-dashed border-primary/50 bg-primary/5 p-6">
-            <div className="grid gap-6 md:grid-cols-2 md:items-center">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Crown className="h-5 w-5 text-primary" aria-hidden />
-                  <h3 className="text-lg font-semibold">{l.foundingTitle}</h3>
-                </div>
-                <p className="mt-2 text-sm text-muted-foreground">{l.foundingBody}</p>
-                <a href="#start" onClick={toPrompt} className="mt-3 inline-block text-sm font-medium text-primary hover:underline">
-                  {l.foundingStartFree}
-                </a>
-              </div>
-              <FoundingForm getPrompt={getPrompt} />
-            </div>
-          </div>
         </section>
 
         {/* 8. FAQ */}

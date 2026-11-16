@@ -40,7 +40,7 @@ the browser.
 | Meta | GA4 | Fires when |
 |---|---|---|
 | `PageView` | `page_view` | Each navigation. Meta only on public pages (`/`, `/faq`, `/terms`, `/privacy`, `/login`, `/register`) |
-| `Lead` | `generate_lead` | A new address joins the Founding 100 list (not on a duplicate or invalid email). CAPI is sent by `POST /api/waitlist` itself, with the hashed email |
+| `Lead` | `generate_lead` | A new address joins an email list via `POST /api/waitlist` (not on a duplicate or invalid email). CAPI is sent by that endpoint itself, with the hashed email. No form on the site uses it right now (the Founding 100 form was replaced by the Black Friday sale) |
 | `CompleteRegistration` | `sign_up` | An account is created: email/password, or a first Google sign-in (the API adds `new=1` to the callback). Never on login |
 | `InitiateCheckout` | `begin_checkout` | `POST /billing/checkout` succeeded for a plan. Value = plan price |
 | `Purchase` | `purchase` | The plans dialog sees the subscription `ACTIVE`, once per checkout. Server value = the latest `Payment` amount for that subscription; nothing is sent unless one exists |

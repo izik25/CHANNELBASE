@@ -12,6 +12,8 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { PlansDialog, planFeatures, type BillingResponse } from "@/components/plans-dialog";
+import { PlanPrice } from "@/components/plan-price";
+import { formatUsd } from "@/lib/promotion";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/provider";
 
@@ -93,7 +95,7 @@ export function SubscriptionPanel() {
             {!subscription
               ? s.freeDesc
               : subscription.status === "ACTIVE"
-                ? f(s.renews, { price: `$${Number(subscription.plan.priceUsd).toFixed(0)}`, date: formatDate(subscription.currentPeriodEnd) })
+                ? f(s.renews, { price: formatUsd(subscription.renewalPriceUsd ?? subscription.plan.priceUsd), date: formatDate(subscription.currentPeriodEnd) })
                 : f(s.accessUntil, { date: formatDate(subscription.currentPeriodEnd) })}
           </CardDescription>
         </CardHeader>
@@ -144,10 +146,7 @@ export function SubscriptionPanel() {
                 <CardDescription>{p(s.videosPerMonth, plan.videosPerMonth)}</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
-                <p className="text-2xl font-bold">
-                  ${Number(plan.priceUsd).toFixed(0)}
-                  <span className="text-sm font-normal text-muted-foreground">{t.common.perMonth}</span>
-                </p>
+                <PlanPrice priceUsd={plan.priceUsd} promotion={data?.promotion} className="text-2xl" />
                 <ul className="flex flex-col gap-1.5 text-sm">
                   {planFeatures(plan, i18n).map((feature) => (
                     <li key={feature} className="flex gap-2">

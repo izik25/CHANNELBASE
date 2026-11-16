@@ -56,6 +56,10 @@ const sections: LegalSection[] = [
           Plans are billed monthly through PayPlus at the prices shown when you subscribe, and renew automatically until you
           cancel. If you cancel, renewals stop and you keep access to the current period&apos;s remaining videos until it ends.
         </li>
+        <li>
+          If you subscribe during a promotion, the promotional price shown at checkout applies to every renewal for as long as
+          that subscription stays active. Switching plans or subscribing again later uses the price shown at that time.
+        </li>
         <li>Payments are non-refundable except where the law requires otherwise.</li>
       </ul>
     ),

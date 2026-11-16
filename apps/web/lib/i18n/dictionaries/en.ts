@@ -95,17 +95,6 @@ export const en = {
       "Free to create an account. You choose a plan when you want us to produce videos.",
       "Paid plans are billed monthly in USD through PayPlus, our payment processor. You can cancel anytime; you keep access through the end of the period you already paid for.",
     ],
-    foundingTitle: "Founding 100",
-    foundingBody: "We're opening ChannelBase with a founding-member offer for the first 100 customers. Join the list and we'll email you the terms before launch day. You can also start free today and save your channel idea.",
-    foundingEmailLabel: "Email address",
-    foundingEmailPlaceholder: "you@example.com",
-    foundingSubmit: "Join the founding list",
-    foundingSuccess: "You're on the list. We'll be in touch at this address with the founding offer and a link to start.",
-    foundingAlready: "This address is already on the list. We'll be in touch with the founding offer and a link to start.",
-    foundingInvalid: "Enter a valid email address.",
-    foundingFailed: "Couldn't add you to the list. Please try again.",
-    foundingFine: "No spam. You can unsubscribe anytime. This is not a charge.",
-    foundingStartFree: "Or start free now",
     ctaTitle: "Ready to launch your channel?",
     ctaText: "Describe it in a sentence. We'll handle the name, the brand, the plan, and the videos.",
     ctaButton: "Start with your idea",
@@ -285,6 +274,14 @@ export const en = {
     privacyPolicy: "Privacy Policy",
     lastUpdated: "Last updated: {date}",
     englishOnly: "This document is currently available in English only.",
+  },
+
+  promo: {
+    bar: "Black Friday: {percent}% off every plan, for as long as you stay subscribed. Ends {date}.",
+    badge: "Black Friday · {percent}% off",
+    note: "Black Friday price, locked in: {percent}% off every month while your subscription stays active. Offer ends {date}.",
+    regular: "Regular price {price}",
+    cta: "See plans",
   },
 
   footer: {

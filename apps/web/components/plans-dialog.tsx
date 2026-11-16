@@ -12,6 +12,8 @@ import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { useI18n, type I18n } from "@/lib/i18n/provider";
 import { trackBeginCheckout, trackPurchase } from "@/lib/analytics";
+import { formatUsd, promotionLastDay, type PublicPromotion } from "@/lib/promotion";
+import { PlanPrice } from "@/components/plan-price";
 
 export interface Plan {
   id: string;
@@ -22,8 +24,17 @@ export interface Plan {
 }
 export interface BillingResponse {
   plans: Plan[];
+  /** The running sale; the API applies it at checkout. */
+  promotion: PublicPromotion | null;
   creditBalance: number;
-  subscription: { planId: string; status: "ACTIVE" | "CANCELED"; currentPeriodEnd: string; plan: Plan } | null;
+  subscription: {
+    planId: string;
+    status: "ACTIVE" | "CANCELED";
+    currentPeriodEnd: string;
+    plan: Plan;
+    /** What it renews at (a sale price stays locked in). */
+    renewalPriceUsd: number;
+  } | null;
   videoQuota: VideoQuota | null;
   isMockBilling: boolean;
 }
@@ -75,12 +86,15 @@ export function PlansDialog({
   const [startingPlanId, setStartingPlanId] = useState<string | null>(null);
   // Callers pass inline callbacks; refs keep the polling effect below from restarting on every render.
   const callbacks = useRef({ onOpenChange, onSubscribed });
+  // The amount the API set for each checkout (sale price or regular), for ads/analytics values.
+  const charged = useRef<Record<string, number>>({});
+  const chargedPrice = (plan: Plan) => charged.current[plan.id] ?? Number(plan.priceUsd);
   callbacks.current = { onOpenChange, onSubscribed };
 
   const finish = useCallback(
     (plan: Plan) => {
       // Reached once per completed checkout (mock completion, or the poll seeing the plan ACTIVE).
-      trackPurchase(plan);
+      trackPurchase({ ...plan, priceUsd: chargedPrice(plan) });
       toast({ title: f(t.plans.subscribedTitle, { plan: plan.name }), description: p(t.plans.subscribedDesc, plan.videosPerMonth), variant: "success" });
       callbacks.current.onOpenChange(false);
       callbacks.current.onSubscribed?.();
@@ -92,8 +106,9 @@ export function PlansDialog({
     async (plan: Plan) => {
       setStartingPlanId(plan.id);
       try {
-        const result = await api.post<{ checkoutUrl: string; completed: boolean }>("/billing/checkout", { planId: plan.id });
-        trackBeginCheckout(plan);
+        const result = await api.post<{ checkoutUrl: string; completed: boolean; priceUsd: number }>("/billing/checkout", { planId: plan.id });
+        charged.current[plan.id] = result.priceUsd;
+        trackBeginCheckout({ ...plan, priceUsd: result.priceUsd });
         if (result.completed) finish(plan);
         else setStep({ kind: "paying", plan, checkoutUrl: result.checkoutUrl });
       } catch (err) {
@@ -190,10 +205,7 @@ export function PlansDialog({
                         <p className="font-semibold">{plan.name}</p>
                         {current ? <Badge>{t.plans.current}</Badge> : popular && <Badge>{t.plans.mostPopular}</Badge>}
                       </div>
-                      <p className="text-3xl font-bold">
-                        ${Number(plan.priceUsd).toFixed(0)}
-                        <span className="text-sm font-normal text-muted-foreground">{t.common.perMonth}</span>
-                      </p>
+                      <PlanPrice priceUsd={plan.priceUsd} promotion={billing.promotion} className="text-3xl" />
                       <ul className="flex flex-1 flex-col gap-1.5 text-sm">
                         {planFeatures(plan, i18n).map((feature) => (
                           <li key={feature} className="flex gap-2">
@@ -215,6 +227,11 @@ export function PlansDialog({
                 })}
               </div>
             )}
+            {billing?.promotion && (
+              <p className="mt-3 text-sm font-medium text-primary">
+                {f(t.promo.note, { percent: billing.promotion.percentOff, date: promotionLastDay(billing.promotion, i18n.locale) })}
+              </p>
+            )}
             {billing?.isMockBilling && <p className="mt-3 text-xs text-muted-foreground">{t.plans.mockNote}</p>}
           </>
         )}
@@ -226,7 +243,7 @@ export function PlansDialog({
                 <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setStep({ kind: "plans" })} aria-label={t.plans.backToPlans}>
                   <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
                 </Button>
-                {step.plan.name} · ${Number(step.plan.priceUsd).toFixed(0)}
+                {step.plan.name} · {formatUsd(chargedPrice(step.plan))}
                 {t.common.perMonth}
               </DialogTitle>
               <DialogDescription className="text-sm text-muted-foreground">{t.plans.securePayment}</DialogDescription>

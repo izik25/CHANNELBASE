@@ -3,11 +3,18 @@ import { z } from "zod";
 import { prisma } from "@channelbase/database";
 import { CreditService } from "@channelbase/ai";
 import { env, realProvidersEnabled } from "@channelbase/config";
+import { activePromotion, discountedPrice } from "@channelbase/shared";
 import { providerRouter } from "../lib/providers.js";
 import { HttpError } from "../plugins/error-handler.js";
 import { applySuccessfulPayment, getCurrentSubscription, getVideoQuota } from "../services/subscription-service.js";
 
 const checkoutSchema = z.object({ planId: z.string().min(1) });
+
+/** The running sale, as the web app shows it. Checkout applies it on the server, never from the request. */
+function publicPromotion() {
+  const promotion = activePromotion();
+  return promotion ? { id: promotion.id, percentOff: promotion.percentOff, endsAt: promotion.endsAt } : null;
+}
 
 export default async function billingRoutes(app: FastifyInstance) {
   // Public: the landing page's pricing section shows these to visitors before they sign up.
@@ -17,6 +24,7 @@ export default async function billingRoutes(app: FastifyInstance) {
       orderBy: { priceUsd: "asc" },
       select: { id: true, name: true, priceUsd: true, videosPerMonth: true, features: true },
     }),
+    promotion: publicPromotion(),
   }));
 
   app.get("/billing", { onRequest: [app.authenticate] }, async (request) => {
@@ -28,10 +36,15 @@ export default async function billingRoutes(app: FastifyInstance) {
       getCurrentSubscription(userId),
       getVideoQuota(userId),
     ]);
+    // What this subscription actually renews at: a plan bought during a sale keeps its sale price.
+    const lastPayment = subscription
+      ? await prisma.payment.findFirst({ where: { subscriptionId: subscription.id }, orderBy: { createdAt: "desc" }, select: { amount: true } })
+      : null;
     return {
       plans,
+      promotion: publicPromotion(),
       creditBalance: Number(wallet.balance),
-      subscription,
+      subscription: subscription ? { ...subscription, renewalPriceUsd: lastPayment ? Number(lastPayment.amount) : Number(subscription.plan.priceUsd) } : null,
       videoQuota,
       billingProvider: providerRouter.billing.name,
       isMockBilling: providerRouter.billing.isMock,
@@ -52,13 +65,15 @@ export default async function billingRoutes(app: FastifyInstance) {
     const current = await getCurrentSubscription(user.id);
     if (current?.status === "ACTIVE" && current.planId === plan.id) throw new HttpError(409, `You're already on the ${plan.name} plan.`);
 
+    // A sale price is locked in: PayPlus charges this same amount on every renewal.
+    const price = discountedPrice(Number(plan.priceUsd), activePromotion());
     const session = await providerRouter.billing.createCheckoutSession({
       userId: user.id,
       userEmail: user.email,
       userName: user.name ?? undefined,
       planId: plan.id,
       planName: plan.name,
-      priceUsd: Number(plan.priceUsd),
+      priceUsd: price,
       // The payment page runs inside the web app's checkout dialog; /billing/complete tells it the outcome.
       successUrl: `${env.APP_URL}/billing/complete?status=success`,
       cancelUrl: `${env.APP_URL}/billing/complete?status=cancelled`,
@@ -73,12 +88,12 @@ export default async function billingRoutes(app: FastifyInstance) {
         externalSubscriptionId: session.sessionId,
         userId: user.id,
         planId: plan.id,
-        amount: Number(plan.priceUsd),
+        amount: price,
         currency: "USD",
       });
     }
 
-    return { checkoutUrl: session.checkoutUrl, completed: providerRouter.billing.isMock };
+    return { checkoutUrl: session.checkoutUrl, completed: providerRouter.billing.isMock, priceUsd: price };
   });
 
   app.post("/billing/cancel", { onRequest: [app.authenticate] }, async (request) => {

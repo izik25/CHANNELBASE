@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { Prisma, prisma } from "@channelbase/database";
 import { META_EVENTS, sendMetaEvent, type MetaServerEvent } from "../lib/meta-capi.js";
+import { activePromotion, discountedPrice } from "@channelbase/shared";
 import { getCurrentSubscription } from "../services/subscription-service.js";
 
 /**
@@ -108,7 +109,7 @@ export default async function marketingRoutes(app: FastifyInstance) {
       case "InitiateCheckout": {
         const plan = body.planId ? await prisma.plan.findUnique({ where: { id: body.planId } }) : null;
         if (!plan) return reply.code(204).send();
-        event.customData = { currency: "USD", value: Number(plan.priceUsd), content_name: plan.name, content_ids: [plan.id], content_type: "product" };
+        event.customData = { currency: "USD", value: discountedPrice(Number(plan.priceUsd), activePromotion()), content_name: plan.name, content_ids: [plan.id], content_type: "product" };
         break;
       }
       case "Purchase": {

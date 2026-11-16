@@ -66,7 +66,7 @@ const sections: LegalSection[] = [
           status. If you buy a plan, payment is handled by PayPlus; we never see or store your full card details.
         </li>
         <li>
-          <strong>Waitlist and support.</strong> If you join a launch or founding-member list, we store the email address you
+          <strong>Mailing lists and support.</strong> If you join a mailing or launch list, we store the email address you
           submit, when you submitted it, and the channel idea you had typed on the page, if any. If you email us, we keep the
           correspondence needed to help you.
         </li>
