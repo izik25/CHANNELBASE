@@ -248,7 +248,7 @@ export const he: Dictionary = {
     loginDesc: "התחברו כדי להמשיך לבנות את הערוצים שלכם.",
     registerDesc: "ההרשמה בחינם, והערוץ הראשון עלינו.",
     name: "שם",
-    namePlaceholder: "ישראל ישראלי",
+    namePlaceholder: "דנה כהן",
     email: "אימייל",
     emailPlaceholder: "you@example.com",
     password: "סיסמה",
@@ -280,7 +280,6 @@ export const he: Dictionary = {
   footer: {
     terms: "תנאי השימוש",
     privacy: "מדיניות הפרטיות",
-    operatedBy: "ChannelBase מופעל על ידי Itzik Amar. התנאים כפופים לדיני מדינת ישראל.",
   },
 
   consent: {

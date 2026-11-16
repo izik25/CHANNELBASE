@@ -153,15 +153,6 @@ const sections: LegalSection[] = [
     ),
   },
   {
-    heading: "Governing law",
-    body: (
-      <p>
-        These terms are governed by the laws of the State of Israel. Any dispute will be resolved exclusively in the competent
-        courts of Tel Aviv-Yafo, Israel.
-      </p>
-    ),
-  },
-  {
     heading: "Changes to these terms",
     body: (
       <p>

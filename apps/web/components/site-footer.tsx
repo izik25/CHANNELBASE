@@ -29,10 +29,7 @@ export function SiteFooter({ className }: { className?: string }) {
             {LEGAL_CONTACT_EMAIL}
           </a>
         </nav>
-        <div className="flex flex-col gap-1 text-xs sm:flex-row sm:justify-between">
-          <span>© {new Date().getFullYear()} ChannelBase</span>
-          <span>{t.footer.operatedBy}</span>
-        </div>
+        <span className="text-xs">© {new Date().getFullYear()} ChannelBase</span>
       </div>
     </footer>
   );

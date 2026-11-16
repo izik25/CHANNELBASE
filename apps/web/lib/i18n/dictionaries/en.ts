@@ -287,7 +287,6 @@ export const en = {
   footer: {
     terms: "Terms of Service",
     privacy: "Privacy Policy",
-    operatedBy: "ChannelBase is operated by Itzik Amar. Terms are governed by the laws of the State of Israel.",
   },
 
   consent: {

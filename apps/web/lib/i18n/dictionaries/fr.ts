@@ -283,7 +283,6 @@ export const fr: Dictionary = {
   footer: {
     terms: "Conditions d'utilisation",
     privacy: "Politique de confidentialité",
-    operatedBy: "ChannelBase est exploité par Itzik Amar. Les conditions sont régies par le droit de l'État d'Israël.",
   },
 
   consent: {

@@ -295,7 +295,6 @@ export const ru: Dictionary = {
   footer: {
     terms: "Условия использования",
     privacy: "Политика конфиденциальности",
-    operatedBy: "Оператор ChannelBase — Itzik Amar. Условия регулируются законодательством Государства Израиль.",
   },
 
   consent: {

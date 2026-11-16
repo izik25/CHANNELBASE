@@ -7,7 +7,7 @@ import { getRequestLocale } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { pageMetadata } from "@/lib/seo";
 
-// Working copy pending legal review (US state privacy law + Israeli governing law). Keep the facts in
+// Working copy pending legal review (US state privacy law; the Terms name no governing law). Keep the facts in
 // step with the code: payment processor, AI providers, cookie names and what lib/analytics.ts sends.
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -287,8 +287,8 @@ const sections: LegalSection[] = [
     heading: "International transfers",
     body: (
       <p>
-        We and some of our providers may process information in Israel, the United States, and other countries, which may
-        have different data-protection rules than your home country. We use these providers so we can operate the service,
+        We and some of our providers may process information in the United States and other countries, which may have
+        different data-protection rules than your home country. We use these providers so we can operate the service,
         and we take contractual and technical steps appropriate to the relationship, including HTTPS and the providers&apos;
         own terms.
       </p>

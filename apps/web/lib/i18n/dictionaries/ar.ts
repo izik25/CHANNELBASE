@@ -317,7 +317,6 @@ export const ar: Dictionary = {
   footer: {
     terms: "شروط الخدمة",
     privacy: "سياسة الخصوصية",
-    operatedBy: "تُدار ChannelBase من قِبل Itzik Amar. تخضع الشروط لقوانين دولة إسرائيل.",
   },
 
   consent: {
