@@ -12,6 +12,7 @@ import { takePendingIntent, type PendingIntent } from "@/lib/pending-intent";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n/provider";
 
 interface ChannelSummary {
   id: string;
@@ -25,6 +26,7 @@ interface ChannelSummary {
 
 export default function DashboardPage() {
   const { user, loading } = useRequireAuth();
+  const { t } = useI18n();
   const router = useRouter();
   const [channels, setChannels] = useState<ChannelSummary[] | null>(null);
   const [resume, setResume] = useState<WizardResume | null>(null);
@@ -82,7 +84,7 @@ export default function DashboardPage() {
           if (!open) setResumeIdea(true);
         }}
         initialPlanId={intent?.planId}
-        reason="Welcome to ChannelBase! Pick a plan for the videos you'll produce each month. Channel setup, branding and planning are free."
+        reason={t.dashboard.welcomeReason}
       />
 
       {/* Remounting on resume resets the wizard to that draft's state. */}
@@ -95,7 +97,7 @@ export default function DashboardPage() {
       />
 
       <div className="mx-auto mt-12 max-w-5xl">
-        <h2 className="mb-4 text-lg font-semibold">Your channels</h2>
+        <h2 className="mb-4 text-lg font-semibold">{t.dashboard.yourChannels}</h2>
         {channels === null ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 3 }).map((_, i) => (
@@ -104,7 +106,7 @@ export default function DashboardPage() {
           </div>
         ) : channels.length === 0 ? (
           <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-            No channels yet — describe one above to get started.
+            {t.dashboard.noChannels}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -123,9 +125,9 @@ export default function DashboardPage() {
                       <span className="truncate font-semibold">{c.name}</span>
                       <StatusBadge status={c.status} />
                     </div>
-                    <p className="line-clamp-2 text-sm text-muted-foreground">{c.tagline ?? "No tagline yet."}</p>
+                    <p className="line-clamp-2 text-sm text-muted-foreground">{c.tagline ?? t.dashboard.noTagline}</p>
                     <div className="mt-1 flex items-center gap-1 text-xs font-medium text-primary opacity-0 transition-opacity group-hover:opacity-100">
-                      {c.status === "DRAFT" ? "Continue setup" : "Open workspace"} <ArrowRight className="h-3 w-3" />
+                      {c.status === "DRAFT" ? t.dashboard.continueSetup : t.dashboard.openWorkspace} <ArrowRight className="h-3 w-3 rtl:rotate-180" />
                     </div>
                   </div>
                 </CardContent>
@@ -139,6 +141,7 @@ export default function DashboardPage() {
 }
 
 function StatusBadge({ status }: { status: string }) {
+  const { label } = useI18n();
   const variant = status === "ACTIVE" ? "success" : status === "BUILDING" ? "warning" : status === "ARCHIVED" ? "outline" : "secondary";
-  return <Badge variant={variant}>{status.charAt(0) + status.slice(1).toLowerCase()}</Badge>;
+  return <Badge variant={variant}>{label("status", status)}</Badge>;
 }

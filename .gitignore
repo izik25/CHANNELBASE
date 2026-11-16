@@ -18,3 +18,6 @@ storage/local/
 prisma/dev.db
 .vscode/*
 !.vscode/extensions.json
+
+# Marketing renders (videos), not app code
+ChannelBase-Promo/

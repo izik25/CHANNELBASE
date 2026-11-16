@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import crypto from "node:crypto";
 import { env } from "@channelbase/config";
-import { prisma } from "@channelbase/database";
+import { prisma, type User } from "@channelbase/database";
 import { CreditService } from "@channelbase/ai";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { signAccessToken } from "../lib/jwt.js";
@@ -49,9 +49,9 @@ async function createUser(data: { email: string; passwordHash?: string; name?: s
  * existing account with the same (Google-verified) email, which gets linked, else
  * a brand-new account.
  */
-async function findOrCreateGoogleUser(identity: GoogleIdentity, ipAddress?: string) {
+async function findOrCreateGoogleUser(identity: GoogleIdentity, ipAddress?: string): Promise<{ user: User; created: boolean }> {
   const linked = await prisma.user.findUnique({ where: { googleId: identity.googleId } });
-  if (linked) return linked;
+  if (linked) return { user: linked, created: false };
 
   if (!identity.email || !identity.emailVerified) {
     throw new HttpError(400, "Your Google account has no verified email address.");
@@ -59,13 +59,15 @@ async function findOrCreateGoogleUser(identity: GoogleIdentity, ipAddress?: stri
   const email = identity.email.toLowerCase();
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) {
-    return prisma.user.update({ where: { id: existing.id }, data: { googleId: identity.googleId, name: existing.name ?? identity.name } });
+    const user = await prisma.user.update({ where: { id: existing.id }, data: { googleId: identity.googleId, name: existing.name ?? identity.name } });
+    return { user, created: false };
   }
-  return createUser({ email, name: identity.name, googleId: identity.googleId }, ipAddress);
+  return { user: await createUser({ email, name: identity.name, googleId: identity.googleId }, ipAddress), created: true };
 }
 
 export default async function authRoutes(app: FastifyInstance) {
-  app.post("/auth/register", async (request, reply) => {
+  // Each account can build one channel on real AI for free, so mass sign-ups are throttled per IP.
+  app.post("/auth/register", { config: { rateLimit: { max: 5, timeWindow: "1 hour" } } }, async (request, reply) => {
     const body = registerSchema.parse(request.body);
     const existing = await prisma.user.findUnique({ where: { email: body.email } });
     if (existing) throw new HttpError(409, "An account with this email already exists.");
@@ -139,11 +141,12 @@ export default async function authRoutes(app: FastifyInstance) {
 
     try {
       const identity = await exchangeGoogleCode(code, expectedState);
-      const user = await findOrCreateGoogleUser(identity, request.ip);
+      const { user, created } = await findOrCreateGoogleUser(identity, request.ip);
       const accessToken = await createSession(user.id, user.role, request.headers["user-agent"], request.ip);
       await recordAuditLog({ userId: user.id, action: "user.login", entityType: "User", entityId: user.id, ipAddress: request.ip, metadata: { via: "google" } });
       // Token goes in the URL fragment so it never reaches server logs or Referer headers.
-      return reply.redirect(`${env.APP_URL}/auth/callback#token=${encodeURIComponent(accessToken)}`);
+      // `new=1` lets the web app count a Google sign-up (not a sign-in) for ads/analytics measurement.
+      return reply.redirect(`${env.APP_URL}/auth/callback#token=${encodeURIComponent(accessToken)}${created ? "&new=1" : ""}`);
     } catch (err) {
       if (err instanceof HttpError) return fail(err.message);
       request.log.error({ err }, "google sign-in failed");

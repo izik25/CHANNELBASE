@@ -104,6 +104,18 @@ services:
       target: web
       args:
         NEXT_PUBLIC_API_URL: https://${DOMAIN:?set in .env.production}/api
+    # Read per request on the server (apps/web/lib/site.ts), so changing them only needs a restart.
+    # Only public IDs/URLs here: the web container never gets the API's secrets.
+    environment:
+      API_INTERNAL_URL: http://api:4000
+      PUBLIC_SITE_URL: https://${DOMAIN:?set in .env.production}
+      NEXT_PUBLIC_GA4_MEASUREMENT_ID: ${NEXT_PUBLIC_GA4_MEASUREMENT_ID:-}
+      NEXT_PUBLIC_META_PIXEL_ID: ${NEXT_PUBLIC_META_PIXEL_ID:-}
+      NEXT_PUBLIC_DEMO_VIDEO_URL: ${NEXT_PUBLIC_DEMO_VIDEO_URL:-}
+      NEXT_PUBLIC_DEMO_VIDEO_POSTER_URL: ${NEXT_PUBLIC_DEMO_VIDEO_POSTER_URL:-}
+      NEXT_PUBLIC_DEMO_VIDEO_CAPTIONS_URL: ${NEXT_PUBLIC_DEMO_VIDEO_CAPTIONS_URL:-}
+      NEXT_PUBLIC_SAMPLE_CHANNEL_URL: ${NEXT_PUBLIC_SAMPLE_CHANNEL_URL:-}
+      NEXT_PUBLIC_SAMPLE_CHANNEL_NAME: ${NEXT_PUBLIC_SAMPLE_CHANNEL_NAME:-}
     restart: unless-stopped
     init: true
     mem_limit: 512m

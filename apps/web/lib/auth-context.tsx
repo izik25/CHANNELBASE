@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { api, setToken } from "./api-client";
+import { trackSignUp } from "./analytics";
 
 /** This billing period's video allowance; null when the user has no plan. */
 export interface VideoQuota {
@@ -74,6 +75,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const result = await api.post<{ accessToken: string; user: CurrentUser }>("/auth/register", { email, password, name });
       setToken(result.accessToken);
       await refresh();
+      // Only fires if the visitor allowed analytics/advertising cookies (lib/analytics.ts).
+      trackSignUp("email");
     },
     [refresh],
   );

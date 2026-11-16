@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, ImageUp, Lightbulb, Palette, RefreshCw, Rocket, Sparkles, Type, Wand2, Youtube } from "lucide-react";
 import { api, ApiError, openEventStream } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n/provider";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,32 +14,25 @@ import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { isPlanRequiredError, PlansDialog } from "@/components/plans-dialog";
 
-const EXAMPLE_PROMPTS = [
-  "An English YouTube channel for kids aged 4-7 about two funny animals exploring science and space. 3 long episodes and 5 Shorts every week.",
-  "A calm, cinematic channel about solo hiking and van life for adults 25-40, focused on mental health and slow living.",
-  "A fast-paced trivia and 'did you know' facts channel for teens, punchy editing, 60-second Shorts only.",
-  "A bilingual (English/Spanish) cooking channel for busy parents, 10-minute weeknight recipes.",
-];
-
 const STEPS = [
-  { key: "idea", label: "Idea", icon: Lightbulb },
-  { key: "name", label: "Name", icon: Type },
-  { key: "logo", label: "Logo", icon: Palette },
-  { key: "build", label: "Build", icon: Rocket },
-  { key: "youtube", label: "YouTube", icon: Youtube },
+  { key: "idea", icon: Lightbulb },
+  { key: "name", icon: Type },
+  { key: "logo", icon: Palette },
+  { key: "build", icon: Rocket },
+  { key: "youtube", icon: Youtube },
 ] as const;
 
 type Step = (typeof STEPS)[number]["key"];
 
-/** Mirrors CHANNEL_BUILD_STAGES in @channelbase/shared (minus the final CHANNEL_READY). */
+/** Mirrors CHANNEL_BUILD_STAGES in @channelbase/shared (minus the final CHANNEL_READY). Labels live in the dictionary. */
 const BUILD_STAGES = [
-  { key: "UNDERSTANDING_CONCEPT", label: "Understanding your idea" },
-  { key: "BUILDING_AUDIENCE", label: "Creating your audience" },
-  { key: "CREATING_BRAND", label: "Building your brand" },
-  { key: "CREATING_CHARACTERS", label: "Designing characters" },
-  { key: "PLANNING_CONTENT", label: "Planning your content" },
-  { key: "PREPARING_FIRST_EPISODES", label: "Preparing your first episodes" },
-];
+  "UNDERSTANDING_CONCEPT",
+  "BUILDING_AUDIENCE",
+  "CREATING_BRAND",
+  "CREATING_CHARACTERS",
+  "PLANNING_CONTENT",
+  "PREPARING_FIRST_EPISODES",
+] as const;
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 /** Mirrors MAX_LOGO_DRAFTS_PER_CHANNEL in the API. */
@@ -67,16 +61,14 @@ export interface WizardResume {
   building: boolean;
 }
 
-function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof ApiError ? err.message : fallback;
-}
-
 export function ChannelWizard({
   resume,
   onExit,
   initialPrompt,
   autoStart,
   onGuestContinue,
+  onPromptChange,
+  promptFieldId,
 }: {
   resume?: WizardResume | null;
   onExit?: () => void;
@@ -86,9 +78,18 @@ export function ChannelWizard({
   autoStart?: boolean;
   /** Set for signed-out visitors: called instead of moving past the idea step. */
   onGuestContinue?: (prompt: string) => void;
+  /** Reports every edit of the idea (the landing page header's "Get started" uses it). */
+  onPromptChange?: (prompt: string) => void;
+  /** id for the idea textarea, so other buttons on the page can focus it. */
+  promptFieldId?: string;
 }) {
   const router = useRouter();
   const { toast } = useToast();
+  const i18n = useI18n();
+  const { t, f, p } = i18n;
+  const w = t.wizard;
+  /** The API's message for API errors (translated when we know the code), else our own fallback. */
+  const errorMessage = (err: unknown, fallback: string) => (err instanceof ApiError ? i18n.errorMessage(err, fallback) : fallback);
 
   const [step, setStep] = useState<Step>(resume ? (resume.building ? "build" : "logo") : "idea");
   const [prompt, setPrompt] = useState(resume?.prompt ?? initialPrompt ?? "");
@@ -145,7 +146,7 @@ export function ChannelWizard({
         setTagline(next[0].tagline);
       }
     } catch (err) {
-      toast({ title: "Couldn't suggest names", description: errorMessage(err, "Type a name of your own below."), variant: "destructive" });
+      toast({ title: w.namesFailedTitle, description: errorMessage(err, w.namesFailedDesc), variant: "destructive" });
       setSuggestions((current) => current ?? []);
     } finally {
       setLoadingNames(false);
@@ -154,7 +155,7 @@ export function ChannelWizard({
 
   function goToName() {
     if (prompt.trim().length < 10) {
-      toast({ title: "Tell us a bit more", description: "Describe your channel in at least a sentence or two.", variant: "destructive" });
+      toast({ title: w.tooShortTitle, description: w.tooShortDesc, variant: "destructive" });
       return;
     }
     if (onGuestContinue) return onGuestContinue(prompt.trim());
@@ -168,7 +169,7 @@ export function ChannelWizard({
 
   async function confirmName() {
     if (name.trim().length < 2) {
-      toast({ title: "Pick a name", description: "Choose one of the ideas or type your own.", variant: "destructive" });
+      toast({ title: w.pickNameTitle, description: w.pickNameDesc, variant: "destructive" });
       return;
     }
     setSavingName(true);
@@ -186,7 +187,7 @@ export function ChannelWizard({
       setSavedPrompt(prompt);
       setStep("logo");
     } catch (err) {
-      toast({ title: "Couldn't save the name", description: errorMessage(err, "Please try again."), variant: "destructive" });
+      toast({ title: w.saveNameFailed, description: errorMessage(err, t.common.pleaseTryAgain), variant: "destructive" });
     } finally {
       setSavingName(false);
     }
@@ -201,7 +202,7 @@ export function ChannelWizard({
       setLogoUrl(logo.url);
       setDraftsLeft(left);
     } catch (err) {
-      setLogoError(errorMessage(err, "The logo couldn't be generated. Try again or upload your own."));
+      setLogoError(errorMessage(err, w.logoGenerateFailed));
     } finally {
       setLogoBusy(null);
     }
@@ -209,8 +210,8 @@ export function ChannelWizard({
 
   async function uploadLogo(file: File) {
     if (!channelId) return;
-    if (!file.type.startsWith("image/")) return setLogoError("Choose an image file (PNG, JPG, WebP or GIF).");
-    if (file.size > MAX_UPLOAD_BYTES) return setLogoError("The image is larger than 5 MB.");
+    if (!file.type.startsWith("image/")) return setLogoError(w.logoBadType);
+    if (file.size > MAX_UPLOAD_BYTES) return setLogoError(w.logoTooBig);
     setLogoBusy("uploading");
     setLogoError(null);
     try {
@@ -223,7 +224,7 @@ export function ChannelWizard({
       const { logo } = await api.post<{ logo: { url: string } }>(`/channels/${channelId}/logo`, { dataUrl });
       setLogoUrl(logo.url);
     } catch (err) {
-      setLogoError(errorMessage(err, "The upload failed. Please try again."));
+      setLogoError(errorMessage(err, w.uploadFailed));
     } finally {
       setLogoBusy(null);
     }
@@ -248,13 +249,13 @@ export function ChannelWizard({
   async function startBuild() {
     if (!channelId) return;
     setStep("build");
-    setBuild({ stage: "UNDERSTANDING_CONCEPT", label: "Understanding your idea", progress: 3, status: "IN_PROGRESS" });
+    setBuild({ stage: "UNDERSTANDING_CONCEPT", label: w.stages.UNDERSTANDING_CONCEPT, progress: 3, status: "IN_PROGRESS" });
     try {
       await api.post(`/channels/${channelId}/build`);
       watchBuild(channelId);
     } catch (err) {
-      if (isPlanRequiredError(err)) setBuildPaywall(err.message);
-      setBuild({ stage: "UNDERSTANDING_CONCEPT", label: "Couldn't start the build", progress: 0, status: "FAILED", error: errorMessage(err, "Please try again.") });
+      if (isPlanRequiredError(err)) setBuildPaywall(i18n.errorMessage(err));
+      setBuild({ stage: "UNDERSTANDING_CONCEPT", label: w.buildStartFailed, progress: 0, status: "FAILED", error: errorMessage(err, t.common.pleaseTryAgain) });
     }
   }
 
@@ -267,38 +268,47 @@ export function ChannelWizard({
 
       {step === "idea" && (
         <section key="idea" className="animate-fade-in">
-          <StepHeading title="What do you want to create?" subtitle="Describe your channel's niche and audience. We'll take it from there." />
+          {/* On the landing page the hero owns the page's <h1>; the prompt is a sub-heading there. */}
+          <StepHeading title={w.ideaTitle} subtitle={w.ideaSubtitle} as={onGuestContinue ? "h2" : "h1"} />
           <Card>
             <CardContent className="flex flex-col gap-4 pt-6">
               <Textarea
+                id={promptFieldId}
+                aria-label={w.ideaTitle}
                 autoFocus={!onGuestContinue}
                 value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="An educational YouTube channel for kids aged 4-7 about two funny animals exploring science and space..."
+                onChange={(e) => {
+                  setPrompt(e.target.value);
+                  onPromptChange?.(e.target.value);
+                }}
+                placeholder={w.ideaPlaceholder}
                 className="min-h-32 text-base"
               />
               <div className="flex flex-wrap gap-2">
-                {EXAMPLE_PROMPTS.map((p) => (
+                {w.examples.map((example) => (
                   <button
-                    key={p}
-                    onClick={() => setPrompt(p)}
-                    className="rounded-full border border-border bg-secondary/50 px-3 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                    key={example}
+                    onClick={() => {
+                      setPrompt(example);
+                      onPromptChange?.(example);
+                    }}
+                    className="rounded-full border border-border bg-secondary/50 px-3 py-1.5 text-start text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                   >
-                    {p.length > 70 ? `${p.slice(0, 70)}...` : p}
+                    {example.length > 70 ? `${example.slice(0, 70)}...` : example}
                   </button>
                 ))}
               </div>
               <div className="flex items-center justify-between gap-3">
                 {onExit ? (
                   <Button variant="ghost" onClick={onExit}>
-                    Cancel
+                    {t.common.cancel}
                   </Button>
                 ) : (
                   <span />
                 )}
                 <Button size="lg" onClick={goToName} className="px-8">
                   <Sparkles className="h-4 w-4" />
-                  Suggest names
+                  {onGuestContinue ? t.landing.heroCta : w.suggestNames}
                 </Button>
               </div>
             </CardContent>
@@ -308,7 +318,7 @@ export function ChannelWizard({
 
       {step === "name" && (
         <section key="name" className="animate-fade-in">
-          <StepHeading title="Name your channel" subtitle="Pick one of these ideas or write your own. You can edit anything." />
+          <StepHeading title={w.nameTitle} subtitle={w.nameSubtitle} />
           <Card>
             <CardContent className="flex flex-col gap-5 pt-6">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -324,14 +334,14 @@ export function ChannelWizard({
                             setTagline(s.tagline);
                           }}
                           className={cn(
-                            "relative flex flex-col items-start gap-1 rounded-xl border p-4 text-left transition-all",
+                            "relative flex flex-col items-start gap-1 rounded-xl border p-4 text-start transition-all",
                             selected ? "border-primary bg-primary/5 ring-2 ring-primary/30" : "border-border hover:border-primary/40 hover:bg-secondary/40",
                           )}
                         >
-                          <span className="pr-6 font-semibold">{s.name}</span>
+                          <span className="pe-6 font-semibold">{s.name}</span>
                           <span className="text-xs text-muted-foreground">{s.tagline}</span>
                           {selected && (
-                            <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                            <span className="absolute end-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
                               <Check className="h-3 w-3" />
                             </span>
                           )}
@@ -341,28 +351,28 @@ export function ChannelWizard({
               </div>
               <Button variant="outline" size="sm" className="self-center" onClick={() => loadNames(seenNames)} loading={loadingNames}>
                 <RefreshCw className="h-3.5 w-3.5" />
-                More ideas
+                {w.moreIdeas}
               </Button>
 
               <div className="grid grid-cols-1 gap-4 border-t pt-5 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="channel-name">Channel name</Label>
-                  <Input id="channel-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Your channel name" />
+                  <Label htmlFor="channel-name">{w.channelName}</Label>
+                  <Input id="channel-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder={w.channelNamePlaceholder} />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="channel-tagline">Tagline</Label>
-                  <Input id="channel-tagline" value={tagline} maxLength={90} onChange={(e) => setTagline(e.target.value)} placeholder="One short line about the channel" />
+                  <Label htmlFor="channel-tagline">{w.tagline}</Label>
+                  <Input id="channel-tagline" value={tagline} maxLength={90} onChange={(e) => setTagline(e.target.value)} placeholder={w.taglinePlaceholder} />
                 </div>
               </div>
 
               <div className="flex items-center justify-between gap-3">
                 <Button variant="ghost" onClick={() => setStep("idea")}>
-                  <ArrowLeft className="h-4 w-4" />
-                  Back
+                  <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
+                  {t.common.back}
                 </Button>
                 <Button size="lg" onClick={confirmName} loading={savingName} className="px-8">
-                  Continue
-                  <ArrowRight className="h-4 w-4" />
+                  {t.common.continue}
+                  <ArrowRight className="h-4 w-4 rtl:rotate-180" />
                 </Button>
               </div>
             </CardContent>
@@ -373,8 +383,8 @@ export function ChannelWizard({
       {step === "logo" && (
         <section key="logo" className="animate-fade-in">
           <StepHeading
-            title="Your logo"
-            subtitle={logoUrl || logoBusy ? `The face of ${name || "your channel"} on YouTube.` : `How do you want to get a logo for ${name || "your channel"}?`}
+            title={w.logoTitle}
+            subtitle={f(logoUrl || logoBusy ? w.logoSubtitleHas : w.logoSubtitleNone, { name: name || w.yourChannel })}
           />
           <Card>
             <CardContent className="flex flex-col items-center gap-6 pt-8">
@@ -399,8 +409,8 @@ export function ChannelWizard({
                     <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
                       <Wand2 className="h-6 w-6" />
                     </span>
-                    <span className="font-semibold">Design one with AI</span>
-                    <span className="text-xs text-muted-foreground">A logo made for &ldquo;{name}&rdquo;. If you don&apos;t love it, you get {LOGO_DRAFTS - 1} more tries.</span>
+                    <span className="font-semibold">{w.aiTitle}</span>
+                    <span className="text-xs text-muted-foreground">{p(w.aiText, LOGO_DRAFTS - 1, { name })}</span>
                   </button>
                   <button
                     onClick={() => fileInput.current?.click()}
@@ -409,8 +419,8 @@ export function ChannelWizard({
                     <span className="flex h-12 w-12 items-center justify-center rounded-full bg-secondary text-foreground">
                       <ImageUp className="h-6 w-6" />
                     </span>
-                    <span className="font-semibold">Upload my own</span>
-                    <span className="text-xs text-muted-foreground">PNG, JPG, WebP or GIF, up to 5 MB. Square works best.</span>
+                    <span className="font-semibold">{w.uploadTitle}</span>
+                    <span className="text-xs text-muted-foreground">{w.uploadText}</span>
                   </button>
                 </div>
               ) : (
@@ -419,7 +429,7 @@ export function ChannelWizard({
                     <LogoPreview url={logoUrl} busy={logoBusy} className="h-44 w-44 rounded-3xl" />
                     <div className="hidden flex-col items-center gap-2 sm:flex">
                       <LogoPreview url={logoUrl} busy={logoBusy} className="h-16 w-16 rounded-full" />
-                      <span className="text-[11px] text-muted-foreground">As avatar</span>
+                      <span className="text-[11px] text-muted-foreground">{w.asAvatar}</span>
                     </div>
                   </div>
                   <div className="text-center">
@@ -428,20 +438,20 @@ export function ChannelWizard({
                   </div>
                   {logoBusy && (
                     <p className="text-sm text-muted-foreground animate-pulse-soft">
-                      {logoBusy === "generating" ? `Designing a logo for ${name}...` : "Uploading your logo..."}
+                      {logoBusy === "generating" ? f(w.designing, { name }) : w.uploading}
                     </p>
                   )}
                   <div className="flex flex-wrap justify-center gap-3">
                     <Button variant="outline" onClick={() => generateLogo()} disabled={!!logoBusy || draftsLeft === 0}>
                       <RefreshCw className="h-4 w-4" />
-                      {draftsLeft > 0 ? `Design another (${draftsLeft} left)` : "No designs left"}
+                      {p(w.designAnother, draftsLeft)}
                     </Button>
                     <Button variant="outline" onClick={() => fileInput.current?.click()} disabled={!!logoBusy}>
                       <ImageUp className="h-4 w-4" />
-                      Upload my own
+                      {w.uploadTitle}
                     </Button>
                   </div>
-                  {draftsLeft === 0 && !logoBusy && <p className="text-xs text-muted-foreground">You&apos;ve used all {LOGO_DRAFTS} designs. Keep this one or upload your own.</p>}
+                  {draftsLeft === 0 && !logoBusy && <p className="text-xs text-muted-foreground">{f(w.allUsed, { n: LOGO_DRAFTS })}</p>}
                 </>
               )}
               {logoError && <p className="max-w-md text-center text-sm text-destructive">{logoError}</p>}
@@ -455,12 +465,12 @@ export function ChannelWizard({
                   }}
                   disabled={!!logoBusy}
                 >
-                  <ArrowLeft className="h-4 w-4" />
-                  Back
+                  <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
+                  {t.common.back}
                 </Button>
                 <Button size="lg" onClick={startBuild} disabled={!!logoBusy} className="px-8">
                   <Rocket className="h-4 w-4" />
-                  Build my channel
+                  {w.buildMyChannel}
                 </Button>
               </div>
             </CardContent>
@@ -470,7 +480,7 @@ export function ChannelWizard({
 
       {step === "build" && (
         <section key="build" className="animate-fade-in">
-          <StepHeading title={`Building ${name}`} subtitle="Brand, characters, a content plan and your first episodes. This takes a moment." />
+          <StepHeading title={f(w.buildTitle, { name })} subtitle={w.buildSubtitle} />
           <Card>
             <CardContent className="flex flex-col items-center gap-6 py-8">
               <LogoPreview url={logoUrl} busy={null} className="h-20 w-20 rounded-2xl" />
@@ -479,12 +489,12 @@ export function ChannelWizard({
                 <p className="mt-2 text-center text-xs text-muted-foreground">{build?.progress ?? 0}%</p>
               </div>
               <ul className="flex w-full max-w-sm flex-col gap-2.5">
-                {BUILD_STAGES.map((s, i) => {
-                  const currentIndex = build?.status === "COMPLETED" && build.stage === "CHANNEL_READY" ? BUILD_STAGES.length : BUILD_STAGES.findIndex((b) => b.key === build?.stage);
+                {BUILD_STAGES.map((stage, i) => {
+                  const currentIndex = build?.status === "COMPLETED" && build.stage === "CHANNEL_READY" ? BUILD_STAGES.length : BUILD_STAGES.findIndex((key) => key === build?.stage);
                   const stageDone = i < currentIndex || (i === currentIndex && build?.status === "COMPLETED");
                   const active = i === currentIndex && build?.status === "IN_PROGRESS";
                   return (
-                    <li key={s.key} className={cn("flex items-center gap-3 text-sm transition-colors", stageDone ? "text-foreground" : active ? "font-medium text-foreground" : "text-muted-foreground")}>
+                    <li key={stage} className={cn("flex items-center gap-3 text-sm transition-colors", stageDone ? "text-foreground" : active ? "font-medium text-foreground" : "text-muted-foreground")}>
                       <span
                         className={cn(
                           "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border",
@@ -493,18 +503,18 @@ export function ChannelWizard({
                       >
                         {stageDone ? <Check className="h-3.5 w-3.5" /> : active ? <span className="h-2 w-2 animate-pulse rounded-full bg-primary" /> : null}
                       </span>
-                      {s.label}
+                      {w.stages[stage]}
                     </li>
                   );
                 })}
               </ul>
-              {build?.status === "COMPLETED" && build.stage === "CHANNEL_READY" && <p className="text-sm font-medium text-primary">Your channel is ready. Next: putting it on YouTube...</p>}
+              {build?.status === "COMPLETED" && build.stage === "CHANNEL_READY" && <p className="text-sm font-medium text-primary">{w.buildReady}</p>}
               {build?.status === "FAILED" && (
                 <div className="flex flex-col items-center gap-3 text-center">
-                  <p className="max-w-md text-sm text-destructive">{build.error ?? "The build failed."}</p>
+                  <p className="max-w-md text-sm text-destructive">{build.error ?? w.buildFailed}</p>
                   <Button variant="outline" onClick={startBuild}>
                     <RefreshCw className="h-4 w-4" />
-                    Try again
+                    {t.common.tryAgain}
                   </Button>
                 </div>
               )}
@@ -517,6 +527,7 @@ export function ChannelWizard({
 }
 
 function Stepper({ current }: { current: number }) {
+  const { t } = useI18n();
   return (
     <ol className="mb-8 flex items-center justify-center gap-2 sm:gap-3">
       {STEPS.map((s, i) => {
@@ -534,7 +545,7 @@ function Stepper({ current }: { current: number }) {
               >
                 {done ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
               </span>
-              <span className="hidden sm:inline">{s.label}</span>
+              <span className="hidden sm:inline">{t.wizard.steps[s.key]}</span>
             </span>
             {i < STEPS.length - 1 && <span className={cn("h-px w-6 sm:w-10", done ? "bg-primary" : "bg-border")} />}
           </li>
@@ -544,19 +555,20 @@ function Stepper({ current }: { current: number }) {
   );
 }
 
-function StepHeading({ title, subtitle }: { title: string; subtitle: string }) {
+function StepHeading({ title, subtitle, as: Heading = "h1" }: { title: string; subtitle: string; as?: "h1" | "h2" }) {
   return (
     <div className="mb-6 text-center">
-      <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
+      <Heading className={cn("font-bold tracking-tight", Heading === "h1" ? "text-3xl sm:text-4xl" : "text-2xl")}>{title}</Heading>
       <p className="mt-2 text-muted-foreground">{subtitle}</p>
     </div>
   );
 }
 
 function LogoPreview({ url, busy, className }: { url: string | null; busy: "generating" | "uploading" | null; className?: string }) {
+  const { t } = useI18n();
   return (
     <div className={cn("relative flex items-center justify-center overflow-hidden border border-border bg-secondary/40 shadow-sm", className)}>
-      {url && <img src={url} alt="Channel logo" className={cn("h-full w-full object-cover transition-opacity", busy && "opacity-40")} />}
+      {url && <img src={url} alt={t.wizard.logoAlt} className={cn("h-full w-full object-cover transition-opacity", busy && "opacity-40")} />}
       {busy && <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-primary/20 via-transparent to-primary/20" />}
       {!url && !busy && <Palette className="h-1/3 w-1/3 text-muted-foreground/50" />}
     </div>

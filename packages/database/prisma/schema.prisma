@@ -783,6 +783,21 @@ model UsageEvent {
   @@index([createdAt])
 }
 
+/// An email left on the landing page's founding-member list before launch. Not an account:
+/// it only lets us send the founding offer. Deleted on request (see the Privacy Policy).
+model WaitlistSignup {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  /// Which form it came from, e.g. "founding_100".
+  source    String   @default("founding_100")
+  /// The channel idea typed into the landing page, if there was one.
+  prompt    String?
+  locale    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model Plan {
   id              String   @id @default(cuid())
   name            String   @unique

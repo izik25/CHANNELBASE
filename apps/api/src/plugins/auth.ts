@@ -39,6 +39,20 @@ async function authPlugin(app: FastifyInstance) {
     }
   });
 
+  // For public endpoints that do a little more for signed-in callers (e.g. ads measurement
+  // matching): sets request.user when a valid bearer token is sent, never rejects.
+  app.decorate("identify", async (request: FastifyRequest) => {
+    const header = request.headers.authorization;
+    if (!header?.startsWith("Bearer ")) return;
+    try {
+      const claims = verifyAccessToken(header.slice("Bearer ".length));
+      const session = await prisma.session.findUnique({ where: { id: claims.sessionId } });
+      if (session && session.expiresAt >= new Date()) request.user = { id: claims.sub, role: claims.role, sessionId: claims.sessionId };
+    } catch {
+      // Anonymous then.
+    }
+  });
+
   app.decorate("requireAdmin", async (request: FastifyRequest, reply: FastifyReply) => {
     if (request.user?.role !== "ADMIN") {
       return reply.code(403).send({ error: "Admin access required." });

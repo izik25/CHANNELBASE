@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n/provider";
 
 interface CharacterReference {
   kind: string;
@@ -34,6 +35,8 @@ interface Character {
 
 export default function CharactersPage() {
   const params = useParams<{ id: string }>();
+  const { t } = useI18n();
+  const ch = t.characters;
   const { data, loading } = useApiData<{ characters: Character[] }>(`/channels/${params.id}/characters`);
   const [selected, setSelected] = useState<Character | null>(null);
   const characters = data?.characters ?? [];
@@ -49,7 +52,7 @@ export default function CharactersPage() {
   }
 
   if (characters.length === 0) {
-    return <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">This channel doesn&apos;t have recurring characters.</p>;
+    return <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{ch.none}</p>;
   }
 
   return (
@@ -87,13 +90,13 @@ export default function CharactersPage() {
               </div>
               <div className="flex flex-col gap-4 text-sm">
                 <div>
-                  <p className="mb-1 font-medium">Appearance</p>
+                  <p className="mb-1 font-medium">{ch.appearance}</p>
                   <p className="text-muted-foreground">
                     {selected.species} · {selected.ageDescription} · {selected.bodyDescription}
                   </p>
                 </div>
                 <div>
-                  <p className="mb-1 font-medium">Personality</p>
+                  <p className="mb-1 font-medium">{ch.personality}</p>
                   <div className="flex flex-wrap gap-1.5">
                     {selected.personality.map((p) => (
                       <Badge key={p} variant="secondary">
@@ -103,12 +106,12 @@ export default function CharactersPage() {
                   </div>
                 </div>
                 <div>
-                  <p className="mb-1 font-medium">Voice</p>
+                  <p className="mb-1 font-medium">{ch.voice}</p>
                   <p className="text-muted-foreground">{selected.speechStyle}</p>
                   {selected.catchphrases.length > 0 && <p className="mt-1 italic text-muted-foreground">&ldquo;{selected.catchphrases[0]}&rdquo;</p>}
                 </div>
                 <div>
-                  <p className="mb-1 font-medium">Consistency rules</p>
+                  <p className="mb-1 font-medium">{ch.consistencyRules}</p>
                   <ul className="list-inside list-disc text-muted-foreground">
                     {selected.consistencyRules.map((r) => (
                       <li key={r}>{r}</li>

@@ -9,6 +9,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ImageIcon, Music, Video, FileText } from "lucide-react";
+import { useI18n } from "@/lib/i18n/provider";
+import type { Dictionary } from "@/lib/i18n/dictionaries/en";
 
 interface Asset {
   id: string;
@@ -19,18 +21,19 @@ interface Asset {
   createdAt: string;
 }
 
-const FILTERS = [
-  { label: "All", value: "" },
-  { label: "Images", value: "IMAGE" },
-  { label: "Video", value: "VIDEO" },
-  { label: "Voice", value: "VOICE" },
-  { label: "Music", value: "MUSIC" },
-  { label: "Thumbnails", value: "THUMBNAIL" },
-  { label: "Brand", value: "LOGO,AVATAR,BANNER" },
+const FILTERS: { key: keyof Dictionary["assets"]["filters"]; value: string }[] = [
+  { key: "all", value: "" },
+  { key: "images", value: "IMAGE" },
+  { key: "video", value: "VIDEO" },
+  { key: "voice", value: "VOICE" },
+  { key: "music", value: "MUSIC" },
+  { key: "thumbnails", value: "THUMBNAIL" },
+  { key: "brand", value: "LOGO,AVATAR,BANNER" },
 ];
 
 export default function AssetsPage() {
   const params = useParams<{ id: string }>();
+  const { t, label } = useI18n();
   const [filter, setFilter] = useState("");
   const singleTypeFilter = filter && !filter.includes(",") ? filter : "";
   const { data, loading } = useApiData<{ assets: Asset[] }>(`/assets?channelId=${params.id}${singleTypeFilter ? `&type=${singleTypeFilter}` : ""}`, [filter]);
@@ -43,7 +46,7 @@ export default function AssetsPage() {
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((f) => (
           <Button key={f.value} size="sm" variant={filter === f.value ? "default" : "outline"} onClick={() => setFilter(f.value)}>
-            {f.label}
+            {t.assets.filters[f.key]}
           </Button>
         ))}
       </div>
@@ -55,7 +58,7 @@ export default function AssetsPage() {
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No assets yet in this category.</p>
+        <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{t.assets.none}</p>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
           {filtered.map((asset) => (
@@ -70,13 +73,13 @@ export default function AssetsPage() {
                 )}
                 <Badge
                   variant={asset.status === "READY" ? "success" : asset.status === "FAILED" ? "destructive" : "secondary"}
-                  className={cn("absolute right-1.5 top-1.5 text-[9px]")}
+                  className={cn("absolute end-1.5 top-1.5 text-[9px]")}
                 >
-                  {asset.status}
+                  {label("status", asset.status)}
                 </Badge>
               </div>
               <CardContent className="p-2">
-                <p className="truncate text-[11px] text-muted-foreground">{asset.type}</p>
+                <p className="truncate text-[11px] text-muted-foreground">{label("assetType", asset.type)}</p>
               </CardContent>
             </Card>
           ))}

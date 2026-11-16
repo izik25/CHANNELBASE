@@ -1,11 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LEGAL_CONTACT_EMAIL, LegalPage, type LegalSection } from "@/components/legal";
+import { LegalPage, type LegalSection } from "@/components/legal";
+import { LEGAL_CONTACT_EMAIL } from "@/lib/legal";
+import { getRequestLocale } from "@/lib/i18n/server";
+import { getDictionary } from "@/lib/i18n/dictionaries";
+import { pageMetadata } from "@/lib/seo";
 
-export const metadata: Metadata = {
-  title: "Terms of Service — ChannelBase",
-  description: "The terms that govern your use of ChannelBase.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { locale } = await getRequestLocale();
+  return pageMetadata({
+    title: "Terms of Service — ChannelBase",
+    description: "The terms that govern your use of ChannelBase.",
+    path: "/terms",
+    meta: getDictionary(locale).meta,
+  });
+}
 
 const contact = <a href={`mailto:${LEGAL_CONTACT_EMAIL}`}>{LEGAL_CONTACT_EMAIL}</a>;
 
@@ -34,11 +43,19 @@ const sections: LegalSection[] = [
     ),
   },
   {
-    heading: "Credits and payments",
+    heading: "Plans and payments",
     body: (
       <ul>
-        <li>Actions in ChannelBase consume credits. Free credits have no cash value and cannot be transferred.</li>
-        <li>Paid plans and credit purchases are billed through Stripe at the prices shown when you buy.</li>
+        <li>Building your first channel, including its name, logo, branding and content plan, is free.</li>
+        <li>
+          Producing videos requires a paid monthly plan. Each plan includes a set number of videos per billing period. A video
+          counts against your plan when you start its production.
+        </li>
+        <li>Unused videos do not carry over to the next billing period, have no cash value and cannot be transferred.</li>
+        <li>
+          Plans are billed monthly through PayPlus at the prices shown when you subscribe, and renew automatically until you
+          cancel. If you cancel, renewals stop and you keep access to the current period&apos;s remaining videos until it ends.
+        </li>
         <li>Payments are non-refundable except where the law requires otherwise.</li>
       </ul>
     ),
@@ -69,7 +86,8 @@ const sections: LegalSection[] = [
     body: (
       <p>
         AI output can be inaccurate, incomplete or similar to content generated for others. Review everything before you
-        publish it. We do not guarantee that generated content is accurate, original or fit for any particular purpose.
+        publish it. We do not guarantee that generated content is accurate, original or fit for any particular purpose, or that it will
+        qualify for monetization on YouTube or any other platform.
       </p>
     ),
   },
@@ -95,7 +113,7 @@ const sections: LegalSection[] = [
     heading: "Third-party services",
     body: (
       <p>
-        ChannelBase connects to services we do not control, such as Google, YouTube, AI providers and Stripe. Your use of them
+        ChannelBase connects to services we do not control, such as Google, YouTube, AI providers and PayPlus. Your use of them
         is subject to their own terms, and we are not responsible for their availability or actions.
       </p>
     ),
@@ -158,7 +176,7 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Terms of Service"
-      updated="November 2, 2026"
+      updated="November 16, 2026"
       intro={
         <p>
           These terms govern your use of ChannelBase at{" "}

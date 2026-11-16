@@ -5,9 +5,11 @@ import { AppShell } from "@/components/app-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SubscriptionPanel } from "@/components/subscription-panel";
+import { useI18n } from "@/lib/i18n/provider";
 
 export default function ProfilePage() {
   const { user, loading } = useRequireAuth();
+  const { t, formatDate } = useI18n();
 
   if (loading || !user) {
     return (
@@ -19,31 +21,31 @@ export default function ProfilePage() {
 
   return (
     <AppShell>
-      <h1 className="mb-6 text-2xl font-bold tracking-tight">My profile</h1>
+      <h1 className="mb-6 text-2xl font-bold tracking-tight">{t.profile.title}</h1>
 
       <Card className="mb-6 max-w-xl">
         <CardHeader>
-          <CardTitle>Account</CardTitle>
+          <CardTitle>{t.profile.account}</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
           {user.name && (
             <>
-              <span className="text-muted-foreground">Name</span>
+              <span className="text-muted-foreground">{t.profile.name}</span>
               <span>{user.name}</span>
             </>
           )}
-          <span className="text-muted-foreground">Email</span>
+          <span className="text-muted-foreground">{t.profile.email}</span>
           <span className="break-all">{user.email}</span>
           {user.createdAt && (
             <>
-              <span className="text-muted-foreground">Member since</span>
-              <span>{new Date(user.createdAt).toLocaleDateString(undefined, { year: "numeric", month: "long" })}</span>
+              <span className="text-muted-foreground">{t.profile.memberSince}</span>
+              <span>{formatDate(user.createdAt, { year: "numeric", month: "long" })}</span>
             </>
           )}
         </CardContent>
       </Card>
 
-      <h2 className="mb-4 text-lg font-semibold">Plan &amp; usage</h2>
+      <h2 className="mb-4 text-lg font-semibold">{t.profile.planUsage}</h2>
       <SubscriptionPanel />
     </AppShell>
   );

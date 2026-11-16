@@ -100,6 +100,13 @@ const envSchema = z.object({
   PAYPLUS_PAYMENT_PAGE_UID: z.string().optional(),
   PAYPLUS_TERMINAL_UID: z.string().optional(),
 
+  // Meta Conversions API (server side of the Meta Pixel). Events are only sent for visitors who
+  // allowed advertising cookies; nothing is sent while either value is empty.
+  NEXT_PUBLIC_META_PIXEL_ID: z.string().optional(),
+  META_CAPI_ACCESS_TOKEN: z.string().optional(),
+  META_CAPI_TEST_EVENT_CODE: z.string().optional(),
+  META_GRAPH_API_VERSION: z.string().default("v23.0"),
+
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
 

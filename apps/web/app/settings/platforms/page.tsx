@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArrowRight, Youtube } from "lucide-react";
+import { useI18n } from "@/lib/i18n/provider";
 
 interface PlatformAccount {
   id: string;
@@ -21,6 +22,8 @@ interface PlatformAccount {
 /** Overview only: each channel connects to YouTube from its own YouTube tab. */
 export default function PlatformsPage() {
   const { user, loading } = useRequireAuth();
+  const { t } = useI18n();
+  const pl = t.platforms;
   const { data, loading: dataLoading } = useApiData<{ accounts: PlatformAccount[] }>(user ? "/platform-accounts" : null);
 
   if (loading || !user || dataLoading || !data) {
@@ -35,17 +38,17 @@ export default function PlatformsPage() {
 
   return (
     <AppShell>
-      <h1 className="mb-6 text-2xl font-bold tracking-tight">Connected platforms</h1>
+      <h1 className="mb-6 text-2xl font-bold tracking-tight">{pl.title}</h1>
       <Card className="max-w-lg">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Youtube className="h-5 w-5 text-destructive" /> YouTube
           </CardTitle>
-          <CardDescription>Each channel connects to its own YouTube channel from the channel&apos;s YouTube tab.</CardDescription>
+          <CardDescription>{pl.desc}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {youtube.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No channel is connected yet.</p>
+            <p className="text-sm text-muted-foreground">{pl.none}</p>
           ) : (
             youtube.map((a) => (
               <Link
@@ -54,12 +57,12 @@ export default function PlatformsPage() {
                 className="flex items-center justify-between gap-3 rounded-lg border border-border p-3 transition-colors hover:bg-secondary/40"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{a.channel?.name ?? "Unassigned"}</p>
-                  <p className="truncate text-xs text-muted-foreground">{a.channelName ?? "Waiting for a YouTube channel"}</p>
+                  <p className="truncate text-sm font-medium">{a.channel?.name ?? pl.unassigned}</p>
+                  <p className="truncate text-xs text-muted-foreground">{a.channelName ?? pl.waiting}</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge variant={a.status === "connected" ? "success" : "warning"}>{a.mock ? "Simulated" : a.status === "connected" ? "Connected" : "Pending"}</Badge>
-                  <ArrowRight className="h-4 w-4 text-muted-foreground" />
+                  <Badge variant={a.status === "connected" ? "success" : "warning"}>{a.mock ? pl.simulated : a.status === "connected" ? pl.connected : pl.pending}</Badge>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground rtl:rotate-180" />
                 </div>
               </Link>
             ))

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n/provider";
 
 interface ChannelDetail {
   channel: {
@@ -24,6 +25,8 @@ interface ChannelDetail {
 export default function SettingsPage() {
   const params = useParams<{ id: string }>();
   const { toast } = useToast();
+  const i18n = useI18n();
+  const st = i18n.t.settings;
   const { data, loading, reload } = useApiData<ChannelDetail>(`/channels/${params.id}`);
   const [language, setLanguage] = useState("en");
   const [spendLimit, setSpendLimit] = useState("");
@@ -43,10 +46,10 @@ export default function SettingsPage() {
         language,
         monthlySpendLimitUsd: spendLimit ? Number(spendLimit) : null,
       });
-      toast({ title: "Settings saved", variant: "success" });
+      toast({ title: st.saved, variant: "success" });
       reload();
     } catch (err) {
-      toast({ title: "Couldn't save settings", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+      toast({ title: st.saveFailed, description: i18n.errorMessage(err), variant: "destructive" });
     } finally {
       setSaving(false);
     }
@@ -57,8 +60,8 @@ export default function SettingsPage() {
       await api.patch(`/channels/${params.id}/settings`, { approvalMode: "AUTOPILOT" });
     } catch (err) {
       toast({
-        title: "Autopilot is experimental",
-        description: err instanceof ApiError ? err.message : "Not available yet.",
+        title: st.autopilotExperimental,
+        description: err instanceof ApiError ? i18n.errorMessage(err) : st.notAvailable,
         variant: "destructive",
       });
     }
@@ -70,20 +73,20 @@ export default function SettingsPage() {
     <div className="flex max-w-2xl flex-col gap-6">
       <Card>
         <CardHeader>
-          <CardTitle>General</CardTitle>
-          <CardDescription>Language and localization for this channel.</CardDescription>
+          <CardTitle>{st.general}</CardTitle>
+          <CardDescription>{st.generalDesc}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="language">Language</Label>
+            <Label htmlFor="language">{st.language}</Label>
             <Input id="language" value={language} onChange={(e) => setLanguage(e.target.value)} className="max-w-40" />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="spend">Monthly spend limit (USD)</Label>
-            <Input id="spend" type="number" min={0} value={spendLimit} onChange={(e) => setSpendLimit(e.target.value)} placeholder="No limit" className="max-w-40" />
+            <Label htmlFor="spend">{st.spendLimit}</Label>
+            <Input id="spend" type="number" min={0} value={spendLimit} onChange={(e) => setSpendLimit(e.target.value)} placeholder={st.noLimit} className="max-w-40" />
           </div>
           <Button onClick={save} loading={saving} className="self-start">
-            Save changes
+            {st.saveChanges}
           </Button>
         </CardContent>
       </Card>
@@ -91,18 +94,15 @@ export default function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            Approval mode
-            <Badge variant="warning">Autopilot experimental</Badge>
+            {st.approvalMode}
+            <Badge variant="warning">{st.autopilotBadge}</Badge>
           </CardTitle>
-          <CardDescription>
-            Manual: every episode waits for you before publishing. Autopilot would publish without review — disabled until the
-            publishing safety review flow ships.
-          </CardDescription>
+          <CardDescription>{st.approvalDesc}</CardDescription>
         </CardHeader>
         <CardContent className="flex items-center gap-3">
-          <Badge variant={data.channel.approvalMode === "MANUAL" ? "default" : "secondary"}>Manual (current)</Badge>
+          <Badge variant={data.channel.approvalMode === "MANUAL" ? "default" : "secondary"}>{st.manualCurrent}</Badge>
           <Button variant="outline" size="sm" onClick={requestAutopilot}>
-            Try enabling Autopilot
+            {st.tryAutopilot}
           </Button>
         </CardContent>
       </Card>

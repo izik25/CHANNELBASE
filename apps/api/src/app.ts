@@ -17,6 +17,7 @@ import billingRoutes from "./routes/billing.js";
 import providerInfoRoutes from "./routes/providers.js";
 import platformAccountRoutes from "./routes/platform-accounts.js";
 import adminRoutes from "./routes/admin.js";
+import marketingRoutes from "./routes/marketing.js";
 
 const log = createLogger("api");
 
@@ -66,6 +67,7 @@ export async function buildServer() {
   await app.register(providerInfoRoutes);
   await app.register(platformAccountRoutes);
   await app.register(adminRoutes);
+  await app.register(marketingRoutes);
 
   return app;
 }

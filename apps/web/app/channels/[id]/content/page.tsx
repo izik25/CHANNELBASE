@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { isPlanRequiredError, PlansDialog } from "@/components/plans-dialog";
+import { useI18n } from "@/lib/i18n/provider";
+import type { Dictionary } from "@/lib/i18n/dictionaries/en";
 
 interface Episode {
   id: string;
@@ -22,19 +24,22 @@ interface Episode {
   targetPublishDate: string | null;
 }
 
-const COLUMNS: { key: string; label: string; statuses: string[] }[] = [
-  { key: "ideas", label: "Ideas", statuses: ["IDEA", "PLANNED"] },
-  { key: "writing", label: "Writing", statuses: ["SCRIPTING", "SCRIPT_REVIEW", "SCENE_BREAKDOWN"] },
-  { key: "production", label: "Production", statuses: ["ASSET_GENERATION", "VOICE_GENERATION", "VIDEO_GENERATION", "ASSEMBLY"] },
-  { key: "review", label: "Review", statuses: ["QUALITY_REVIEW"] },
-  { key: "ready", label: "Ready", statuses: ["READY", "SCHEDULED"] },
-  { key: "published", label: "Published", statuses: ["PUBLISHED"] },
+const COLUMNS: { key: keyof Dictionary["content"]["columns"]; statuses: string[] }[] = [
+  { key: "ideas", statuses: ["IDEA", "PLANNED"] },
+  { key: "writing", statuses: ["SCRIPTING", "SCRIPT_REVIEW", "SCENE_BREAKDOWN"] },
+  { key: "production", statuses: ["ASSET_GENERATION", "VOICE_GENERATION", "VIDEO_GENERATION", "ASSEMBLY"] },
+  { key: "review", statuses: ["QUALITY_REVIEW"] },
+  { key: "ready", statuses: ["READY", "SCHEDULED"] },
+  { key: "published", statuses: ["PUBLISHED"] },
 ];
 
 export default function ContentPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { toast } = useToast();
+  const i18n = useI18n();
+  const { t, f, p, rich, label } = i18n;
+  const c = t.content;
   const { user, refresh } = useAuth();
   const quota = user?.videoQuota ?? null;
   const isAdmin = user?.role === "ADMIN";
@@ -49,16 +54,16 @@ export default function ContentPage() {
       const result = await api.post<{ videoQuota: VideoQuota | null }>(`/episodes/${id}/generate`);
       const left = result.videoQuota;
       toast({
-        title: "Production started",
-        description: left ? `${left.remaining} of ${left.limit} videos left this month.` : "Watch progress on the episode page.",
+        title: c.productionStarted,
+        description: left ? f(c.leftThisMonth, { remaining: left.remaining, limit: left.limit }) : c.watchProgress,
         variant: "success",
       });
       refresh(); // the header's video counter
       reload();
       router.push(`/episodes/${id}`);
     } catch (err) {
-      if (isPlanRequiredError(err)) return setPaywall({ episodeId: id, reason: err.message });
-      toast({ title: "Couldn't start production", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+      if (isPlanRequiredError(err)) return setPaywall({ episodeId: id, reason: i18n.errorMessage(err) });
+      toast({ title: c.startFailed, description: i18n.errorMessage(err), variant: "destructive" });
     }
   }
 
@@ -74,23 +79,17 @@ export default function ContentPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/50 px-4 py-2 text-sm">
           <span className="flex items-center gap-2">
             <Film className="h-4 w-4 text-accent" />
-            {quota ? (
-              <>
-                <strong>{quota.remaining}</strong> of {quota.limit} videos left on your {quota.planName} plan this month. Each Start uses one.
-              </>
-            ) : (
-              "Planning is free — choose a plan to start producing videos."
-            )}
+            <span>{quota ? rich(c.quotaLine, { remaining: <strong>{quota.remaining}</strong>, limit: quota.limit, plan: quota.planName }) : c.planningFree}</span>
           </span>
           <Link href="/profile" className="text-xs font-medium text-primary hover:underline">
-            {quota ? (quota.remaining === 0 ? "Upgrade" : "Plan & usage") : "See plans"}
+            {quota ? (quota.remaining === 0 ? c.upgrade : c.planUsage) : c.seePlans}
           </Link>
         </div>
       )}
       {failed.length > 0 && (
         <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-2 text-sm text-destructive">
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          {failed.length} episode{failed.length > 1 ? "s" : ""} failed and need attention.
+          {p(c.failed, failed.length)}
         </div>
       )}
 
@@ -107,7 +106,7 @@ export default function ContentPage() {
             return (
               <div key={col.key} className="flex flex-col gap-2">
                 <div className="flex items-center justify-between px-1">
-                  <p className="text-sm font-semibold">{col.label}</p>
+                  <p className="text-sm font-semibold">{c.columns[col.key]}</p>
                   <span className="text-xs text-muted-foreground">{items.length}</span>
                 </div>
                 <div className="flex flex-col gap-2">
@@ -120,27 +119,27 @@ export default function ContentPage() {
                         <p className="line-clamp-2 text-xs font-medium leading-snug">{ep.title}</p>
                         <div className="flex items-center justify-between">
                           <Badge variant="outline" className="text-[10px]">
-                            {ep.format.replace("_", " ")}
+                            {label("format", ep.format)}
                           </Badge>
                           {col.key === "ideas" && (
                             <Button
                               size="sm"
                               variant="ghost"
                               className="h-6 px-2 text-[10px]"
-                              title={quota && !isAdmin ? `Uses 1 of your ${quota.remaining} remaining videos` : undefined}
+                              title={quota && !isAdmin ? f(c.usesOne, { n: quota.remaining }) : undefined}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 startProduction(ep.id);
                               }}
                             >
-                              <Play className="h-3 w-3" /> Start
+                              <Play className="h-3 w-3 rtl:-scale-x-100" /> {c.start}
                             </Button>
                           )}
                         </div>
                       </CardContent>
                     </Card>
                   ))}
-                  {items.length === 0 && <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">Empty</div>}
+                  {items.length === 0 && <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">{c.empty}</div>}
                 </div>
               </div>
             );

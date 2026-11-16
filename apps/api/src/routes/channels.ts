@@ -139,7 +139,7 @@ export default async function channelRoutes(app: FastifyInstance) {
     const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
     if (!channel.draftPrompt) throw new HttpError(400, "This channel has no pending prompt to build from.");
     if (channel.status === "ACTIVE") throw new HttpError(409, "This channel is already built.");
-    await assertCanBuildChannel(request.user!, channel.id);
+    await assertCanBuildChannel(request.user!, channel.id, request.ip);
     if (channel.status === "BUILDING") {
       // A channel left in BUILDING by a failed run (or a crash before it was queued) may be retried.
       const latest = await prisma.jobRun.findFirst({ where: { channelId: channel.id, jobType: "CREATE_CHANNEL" }, orderBy: { createdAt: "desc" } });

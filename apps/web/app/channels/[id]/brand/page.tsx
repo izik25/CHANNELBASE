@@ -5,6 +5,7 @@ import { useApiData } from "@/lib/hooks";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/i18n/provider";
 
 interface BrandStyle {
   primaryColors: string[];
@@ -35,6 +36,8 @@ interface Asset {
 
 export default function BrandPage() {
   const params = useParams<{ id: string }>();
+  const { t } = useI18n();
+  const b = t.brand;
   const { data: brandData, loading: brandLoading } = useApiData<{ brand: { data: BrandBible } | null }>(`/channels/${params.id}/brand`);
   const { data: assetData, loading: assetsLoading } = useApiData<{ assets: Asset[] }>(`/assets?channelId=${params.id}`);
 
@@ -42,27 +45,27 @@ export default function BrandPage() {
   const assetOf = (type: string) => assetData?.assets.find((a) => a.type === type)?.url ?? undefined;
 
   if (brandLoading || assetsLoading) return <Skeleton className="h-96" />;
-  if (!brand) return <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Brand not generated yet.</p>;
+  if (!brand) return <p className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{b.notGenerated}</p>;
 
   return (
     <div className="flex flex-col gap-6">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <BrandAssetCard label="Logo" url={assetOf("LOGO")} aspect="aspect-square" />
-        <BrandAssetCard label="Avatar" url={assetOf("AVATAR")} aspect="aspect-square" />
-        <BrandAssetCard label="Banner" url={assetOf("BANNER")} aspect="aspect-video" />
+        <BrandAssetCard label={b.logo} url={assetOf("LOGO")} aspect="aspect-square" />
+        <BrandAssetCard label={b.avatar} url={assetOf("AVATAR")} aspect="aspect-square" />
+        <BrandAssetCard label={b.banner} url={assetOf("BANNER")} aspect="aspect-video" />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Colors & typography</CardTitle>
+            <CardTitle>{b.colorsTypography}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <div className="flex gap-2">
               {brand.style.primaryColors.map((color) => (
                 <div key={color} className="flex flex-col items-center gap-1">
                   <div className="h-10 w-10 rounded-full border border-border" style={{ backgroundColor: color }} />
-                  <span className="text-[10px] text-muted-foreground">{color}</span>
+                  <span dir="ltr" className="text-[10px] text-muted-foreground">{color}</span>
                 </div>
               ))}
             </div>
@@ -71,7 +74,7 @@ export default function BrandPage() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Personality</CardTitle>
+            <CardTitle>{b.personality}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-1.5">
             {brand.brandPersonality.map((p) => (
@@ -85,11 +88,11 @@ export default function BrandPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Visual style</CardTitle>
+          <CardTitle>{b.visualStyle}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
           <p>{brand.style.illustrationStyle}</p>
-          <p className="font-medium text-foreground">Thumbnail system</p>
+          <p className="font-medium text-foreground">{b.thumbnailSystem}</p>
           <p>{brand.thumbnailSystemDescription}</p>
         </CardContent>
       </Card>
@@ -97,7 +100,7 @@ export default function BrandPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Always do</CardTitle>
+            <CardTitle>{b.alwaysDo}</CardTitle>
           </CardHeader>
           <CardContent>
             <ul className="list-inside list-disc text-sm text-muted-foreground">
@@ -109,7 +112,7 @@ export default function BrandPage() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Never do</CardTitle>
+            <CardTitle>{b.neverDo}</CardTitle>
           </CardHeader>
           <CardContent>
             <ul className="list-inside list-disc text-sm text-muted-foreground">

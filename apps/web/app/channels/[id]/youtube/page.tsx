@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n/provider";
 
 interface YouTubeAccount {
   id: string;
@@ -37,14 +38,6 @@ interface ChannelDetail {
   channel: { name: string; avatarUrl: string | null };
 }
 
-const STEP_LABELS: Record<SetupStep["key"], string> = {
-  description: "Channel description",
-  keywords: "Search keywords",
-  banner: "Channel banner",
-  watermark: "Subscribe watermark on videos",
-  audience: "Audience setting (made for kids or not)",
-};
-
 const POLL_MS = 5000;
 
 export default function ChannelYouTubePage() {
@@ -52,6 +45,9 @@ export default function ChannelYouTubePage() {
   const router = useRouter();
   const search = useSearchParams();
   const { toast } = useToast();
+  const i18n = useI18n();
+  const { t, f } = i18n;
+  const y = t.youtube;
   const { data, loading, reload } = useApiData<YouTubeState>(`/channels/${params.id}/youtube`);
   const { data: detail } = useApiData<ChannelDetail>(`/channels/${params.id}`);
   const [setup, setSetup] = useState<SetupStep[] | null>(null);
@@ -73,11 +69,13 @@ export default function ChannelYouTubePage() {
         if (result.setup.length) setSetup(result.setup);
         if (result.account.status !== account?.status) reload();
       } catch (err) {
-        if (apply) toast({ title: "Couldn't update YouTube", description: err instanceof ApiError ? err.message : undefined, variant: "destructive" });
+        if (apply) toast({ title: y.updateFailed, description: err instanceof ApiError ? i18n.errorMessage(err) : undefined, variant: "destructive" });
       } finally {
         setSyncing(false);
       }
     },
+    // i18n is read only when a sync fails; leaving it out keeps a language switch from restarting polling.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [params.id, account?.status, reload, toast],
   );
 
@@ -105,7 +103,7 @@ export default function ChannelYouTubePage() {
   }, [account?.status, sync]);
 
   async function disconnect() {
-    if (!account || !window.confirm("Disconnect this channel from YouTube?")) return;
+    if (!account || !window.confirm(y.disconnectConfirm)) return;
     await api.delete(`/platform-accounts/${account.id}`);
     setSetup(null);
     reload();
@@ -124,20 +122,17 @@ export default function ChannelYouTubePage() {
               <Youtube className="h-7 w-7 text-red-500" />
             </div>
             <div>
-              <h2 className="text-2xl font-bold tracking-tight">Put {channelName || "your channel"} on YouTube</h2>
-              <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-                Approve access once and we set up the rest: description, keywords, banner and watermark — and publish your episodes there.
-                No YouTube channel yet? We&apos;ll walk you through creating it in one click.
-              </p>
+              <h2 className="text-2xl font-bold tracking-tight">{f(y.putOn, { name: channelName || y.yourChannel })}</h2>
+              <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{y.intro}</p>
             </div>
             <Button size="lg" className="px-8" onClick={() => (window.location.href = authenticatedApiUrl(`/channels/${params.id}/youtube/connect`))}>
               <Youtube className="h-4 w-4" />
-              Connect YouTube
+              {y.connect}
             </Button>
-            {!data.configured && <p className="text-xs text-muted-foreground">YouTube isn&apos;t configured on this server, so the connection will be simulated.</p>}
+            {!data.configured && <p className="text-xs text-muted-foreground">{y.notConfigured}</p>}
             {onboarding && (
               <Link href={`/channels/${params.id}`} className="text-sm text-muted-foreground hover:text-foreground">
-                Skip for now
+                {y.skip}
               </Link>
             )}
           </CardContent>
@@ -148,27 +143,24 @@ export default function ChannelYouTubePage() {
         <Card className="animate-fade-in">
           <CardContent className="flex flex-col gap-6 py-8">
             <div className="text-center">
-              <h2 className="text-2xl font-bold tracking-tight">One click left: create your YouTube channel</h2>
-              <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-                This Google account doesn&apos;t have a YouTube channel yet. YouTube requires you to create it yourself — it takes one click, and we&apos;ll
-                pick it up automatically.
-              </p>
+              <h2 className="text-2xl font-bold tracking-tight">{y.pendingTitle}</h2>
+              <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{y.pendingDesc}</p>
             </div>
             <ol className="flex flex-col gap-4">
-              <Instruction n={1} title="Open YouTube and click “Create channel”">
+              <Instruction n={1} title={y.step1}>
                 <Button className="w-fit" onClick={() => window.open(data.createChannelUrl, "_blank", "noopener")}>
                   <ExternalLink className="h-4 w-4" />
-                  Open YouTube
+                  {y.openYoutube}
                 </Button>
               </Instruction>
-              <Instruction n={2} title="Use this name for the channel">
+              <Instruction n={2} title={y.step2}>
                 <CopyField value={channelName} />
               </Instruction>
-              <Instruction n={3} title="Come back here — we'll detect it and set everything up" />
+              <Instruction n={3} title={y.step3} />
             </ol>
             <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Waiting for your YouTube channel...
+              {y.waiting}
             </div>
           </CardContent>
         </Card>
@@ -183,24 +175,24 @@ export default function ChannelYouTubePage() {
                   <Youtube className="h-6 w-6 text-red-500" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{ytTitle ?? account.channelName ?? "YouTube channel"}</p>
-                  <p className="text-sm text-muted-foreground">{account.mock ? "Simulated connection" : "Connected — episodes you publish go here."}</p>
+                  <p className="truncate font-semibold">{ytTitle ?? account.channelName ?? y.ytChannel}</p>
+                  <p className="text-sm text-muted-foreground">{account.mock ? y.simulated : y.connected}</p>
                 </div>
                 {account.url && (
                   <Button variant="outline" size="sm" onClick={() => window.open(account.url!, "_blank", "noopener")}>
                     <ExternalLink className="h-3.5 w-3.5" />
-                    View
+                    {t.common.view}
                   </Button>
                 )}
               </div>
 
               {!account.mock && (
                 <div className="flex flex-col gap-2.5 border-t pt-5">
-                  <p className="text-sm font-medium">Set up automatically</p>
+                  <p className="text-sm font-medium">{y.setupAuto}</p>
                   {setup === null ? (
                     <p className="flex items-center gap-2 text-sm text-muted-foreground">
                       {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                      {syncing ? "Setting up your YouTube channel..." : "Branding was applied when you connected. Apply it again any time."}
+                      {syncing ? y.settingUp : y.brandingApplied}
                     </p>
                   ) : (
                     setup.map((s) => (
@@ -209,7 +201,7 @@ export default function ChannelYouTubePage() {
                           {s.ok ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
                         </span>
                         <span>
-                          {STEP_LABELS[s.key]}
+                          {y.steps[s.key]}
                           {s.error && <span className="block text-xs text-muted-foreground">{s.error}</span>}
                         </span>
                       </div>
@@ -224,8 +216,8 @@ export default function ChannelYouTubePage() {
             <Card>
               <CardContent className="flex flex-col gap-4 pt-6">
                 <div>
-                  <p className="text-sm font-medium">Two things only you can do on YouTube</p>
-                  <p className="text-sm text-muted-foreground">YouTube doesn&apos;t let apps change a channel&apos;s name or picture. It&apos;s one screen in YouTube Studio:</p>
+                  <p className="text-sm font-medium">{y.twoThings}</p>
+                  <p className="text-sm text-muted-foreground">{y.twoThingsDesc}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   {detail?.channel.avatarUrl && (
@@ -235,14 +227,14 @@ export default function ChannelYouTubePage() {
                       className="inline-flex h-8 items-center gap-2 rounded-md border border-input px-3 text-xs font-medium transition-colors hover:bg-secondary"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      Download logo
+                      {y.downloadLogo}
                     </a>
                   )}
                   {(ytTitle ?? account.channelName) !== channelName && <CopyField value={channelName} />}
                   {account.studioUrl && (
                     <Button size="sm" onClick={() => window.open(account.studioUrl!, "_blank", "noopener")}>
                       <ExternalLink className="h-3.5 w-3.5" />
-                      Open YouTube Studio
+                      {y.openStudio}
                     </Button>
                   )}
                 </div>
@@ -255,19 +247,19 @@ export default function ChannelYouTubePage() {
               {!account.mock && (
                 <Button variant="outline" size="sm" onClick={() => sync(true)} loading={syncing}>
                   <RefreshCw className="h-3.5 w-3.5" />
-                  Apply branding again
+                  {y.applyAgain}
                 </Button>
               )}
               <Button variant="ghost" size="sm" onClick={disconnect}>
-                Disconnect
+                {y.disconnect}
               </Button>
             </div>
             <Link
               href={`/channels/${params.id}`}
               className="inline-flex h-8 items-center gap-2 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
             >
-              Go to your channel
-              <ArrowRight className="h-3.5 w-3.5" />
+              {y.goToChannel}
+              <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
             </Link>
           </div>
         </>

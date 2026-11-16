@@ -11,17 +11,17 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { PlansDialog, type BillingResponse } from "@/components/plans-dialog";
+import { PlansDialog, planFeatures, type BillingResponse } from "@/components/plans-dialog";
 import { cn } from "@/lib/utils";
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-}
+import { useI18n } from "@/lib/i18n/provider";
 
 /** Current plan, this period's video usage, upgrade and the plan list. Used by /profile and /settings/billing. */
 export function SubscriptionPanel() {
   const { refresh } = useAuth();
   const { toast } = useToast();
+  const i18n = useI18n();
+  const { t, f, p, formatDate } = i18n;
+  const s = t.subscription;
   const { data, reload } = useApiData<BillingResponse>("/billing");
   // undefined = dialog closed, null = open on the plan picker, string = open on that plan's checkout.
   const [dialogPlanId, setDialogPlanId] = useState<string | null | undefined>(undefined);
@@ -30,8 +30,10 @@ export function SubscriptionPanel() {
   // Landing here from a checkout finished in a separate tab (see app/billing/complete).
   useEffect(() => {
     const status = new URLSearchParams(window.location.search).get("checkout");
-    if (status === "success") toast({ title: "Payment received", description: "Your plan is activating — it appears here within moments.", variant: "success" });
-    if (status === "cancelled") toast({ title: "Payment wasn't completed", description: "No charge was made." });
+    if (status === "success") toast({ title: s.paymentReceived, description: s.paymentReceivedDesc, variant: "success" });
+    if (status === "cancelled") toast({ title: t.plans.paymentIncomplete, description: s.noCharge });
+    // Only on arrival; a language switch shouldn't repeat the toast.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toast]);
 
   function changed() {
@@ -40,14 +42,14 @@ export function SubscriptionPanel() {
   }
 
   async function cancel() {
-    if (!window.confirm("Cancel your plan? Renewals stop, and you keep this period's remaining videos until it ends.")) return;
+    if (!window.confirm(s.cancelConfirm)) return;
     setCancelling(true);
     try {
       await api.post("/billing/cancel");
-      toast({ title: "Plan cancelled", variant: "success" });
+      toast({ title: s.cancelled, variant: "success" });
       changed();
     } catch (err) {
-      toast({ title: "Couldn't cancel", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+      toast({ title: s.cancelFailed, description: i18n.errorMessage(err), variant: "destructive" });
     } finally {
       setCancelling(false);
     }
@@ -72,29 +74,27 @@ export function SubscriptionPanel() {
 
       {data.isMockBilling && (
         <p className="text-sm">
-          <Badge variant="warning">Mock billing — plans activate without a payment</Badge>
+          <Badge variant="warning">{s.mockBadge}</Badge>
         </p>
       )}
 
       <Card className="max-w-xl">
         <CardHeader>
           <CardTitle className="flex items-center justify-between gap-2">
-            {subscription ? `${subscription.plan.name} plan` : "No plan yet"}
+            {subscription ? f(s.planName, { plan: subscription.plan.name }) : s.noPlanYet}
             <span className="flex items-center gap-2">
               {currentIndex >= 0 && (
-                <Badge variant="outline">
-                  Plan {currentIndex + 1} of {plans.length}
-                </Badge>
+                <Badge variant="outline">{f(s.planOf, { index: currentIndex + 1, total: plans.length })}</Badge>
               )}
-              {subscription?.status === "CANCELED" && <Badge variant="warning">Cancelled</Badge>}
+              {subscription?.status === "CANCELED" && <Badge variant="warning">{s.cancelledBadge}</Badge>}
             </span>
           </CardTitle>
           <CardDescription>
             {!subscription
-              ? "Building your channel is free. Pick a plan when you're ready to produce videos."
+              ? s.freeDesc
               : subscription.status === "ACTIVE"
-                ? `$${Number(subscription.plan.priceUsd).toFixed(0)}/mo · renews ${formatDate(subscription.currentPeriodEnd)}`
-                : `Access until ${formatDate(subscription.currentPeriodEnd)}`}
+                ? f(s.renews, { price: `$${Number(subscription.plan.priceUsd).toFixed(0)}`, date: formatDate(subscription.currentPeriodEnd) })
+                : f(s.accessUntil, { date: formatDate(subscription.currentPeriodEnd) })}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -103,30 +103,28 @@ export function SubscriptionPanel() {
               <div className="flex items-baseline justify-between">
                 <span className="text-3xl font-bold">
                   {videoQuota.remaining}
-                  <span className="ml-1 text-base font-normal text-muted-foreground">videos left this month</span>
+                  <span className="ms-1 text-base font-normal text-muted-foreground">{p(s.videosLeftThisMonth, videoQuota.remaining)}</span>
                 </span>
-                <span className="text-sm font-semibold">
-                  {videoQuota.used} / {videoQuota.limit} used
-                </span>
+                <span className="text-sm font-semibold">{f(s.used, { used: videoQuota.used, limit: videoQuota.limit })}</span>
               </div>
               <Progress value={Math.min(100, (videoQuota.used / videoQuota.limit) * 100)} />
-              <p className="text-xs text-muted-foreground">Each video you start uses one. The count resets on {formatDate(videoQuota.periodEnd)}.</p>
+              <p className="text-xs text-muted-foreground">{f(s.resetNote, { date: formatDate(videoQuota.periodEnd) })}</p>
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
             {!subscription || subscription.status === "CANCELED" ? (
-              <Button onClick={() => setDialogPlanId(null)}>Choose a plan</Button>
+              <Button onClick={() => setDialogPlanId(null)}>{s.choosePlan}</Button>
             ) : upgradePlan ? (
               <Button onClick={() => setDialogPlanId(upgradePlan.id)}>
                 <ArrowUpCircle className="h-4 w-4" />
-                Upgrade to {upgradePlan.name} · {upgradePlan.videosPerMonth} videos/mo
+                {f(s.upgradeTo, { plan: upgradePlan.name, n: upgradePlan.videosPerMonth })}
               </Button>
             ) : (
-              <Badge>You're on the top plan</Badge>
+              <Badge>{s.topPlan}</Badge>
             )}
             {subscription?.status === "ACTIVE" && (
               <Button variant="ghost" size="sm" className="text-muted-foreground" loading={cancelling} onClick={cancel}>
-                Cancel plan
+                {s.cancelPlan}
               </Button>
             )}
           </div>
@@ -141,17 +139,17 @@ export function SubscriptionPanel() {
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
                   {plan.name}
-                  {active && <Badge>Current</Badge>}
+                  {active && <Badge>{t.plans.current}</Badge>}
                 </CardTitle>
-                <CardDescription>{plan.videosPerMonth} videos / month</CardDescription>
+                <CardDescription>{p(s.videosPerMonth, plan.videosPerMonth)}</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
                 <p className="text-2xl font-bold">
                   ${Number(plan.priceUsd).toFixed(0)}
-                  <span className="text-sm font-normal text-muted-foreground">/mo</span>
+                  <span className="text-sm font-normal text-muted-foreground">{t.common.perMonth}</span>
                 </p>
                 <ul className="flex flex-col gap-1.5 text-sm">
-                  {plan.features.map((feature) => (
+                  {planFeatures(plan, i18n).map((feature) => (
                     <li key={feature} className="flex gap-2">
                       <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                       {feature}
@@ -159,7 +157,7 @@ export function SubscriptionPanel() {
                   ))}
                 </ul>
                 <Button variant={active ? "outline" : "default"} disabled={active} onClick={() => setDialogPlanId(plan.id)}>
-                  {active ? "Current plan" : subscription?.status === "ACTIVE" ? `Switch to ${plan.name}` : "Subscribe"}
+                  {active ? t.plans.currentPlan : subscription?.status === "ACTIVE" ? f(s.switchTo, { plan: plan.name }) : s.subscribe}
                 </Button>
               </CardContent>
             </Card>

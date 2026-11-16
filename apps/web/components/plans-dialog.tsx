@@ -10,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { useI18n, type I18n } from "@/lib/i18n/provider";
+import { trackBeginCheckout, trackPurchase } from "@/lib/analytics";
 
 export interface Plan {
   id: string;
@@ -31,6 +33,16 @@ export const CHECKOUT_MESSAGE_TYPE = "channelbase:checkout";
 
 const POPULAR_PLAN_NAME = "Growth";
 const CONFIRM_TIMEOUT_MS = 60_000;
+
+/**
+ * A plan's feature list in the visitor's language. The database stores the features in English,
+ * but every video plan follows the same pattern, so it is rebuilt from `videosPerMonth`.
+ */
+export function planFeatures(plan: Plan, { t, p }: Pick<I18n, "t" | "p">): string[] {
+  if (!plan.videosPerMonth) return plan.features;
+  const perWeek = Math.max(1, Math.round(plan.videosPerMonth / 4));
+  return [p(t.plans.featureVideos, plan.videosPerMonth, { perWeek }), t.plans.featureSetup, t.plans.featureCancel];
+}
 
 /** True for the API's "pick a plan first" / "out of videos" responses. */
 export function isPlanRequiredError(err: unknown): err is ApiError {
@@ -56,6 +68,8 @@ export function PlansDialog({
   onSubscribed?: () => void;
 }) {
   const { toast } = useToast();
+  const i18n = useI18n();
+  const { t, f, p } = i18n;
   const [billing, setBilling] = useState<BillingResponse | null>(null);
   const [step, setStep] = useState<Step>({ kind: "plans" });
   const [startingPlanId, setStartingPlanId] = useState<string | null>(null);
@@ -65,11 +79,13 @@ export function PlansDialog({
 
   const finish = useCallback(
     (plan: Plan) => {
-      toast({ title: `You're on the ${plan.name} plan`, description: `${plan.videosPerMonth} videos a month are ready to produce.`, variant: "success" });
+      // Reached once per completed checkout (mock completion, or the poll seeing the plan ACTIVE).
+      trackPurchase(plan);
+      toast({ title: f(t.plans.subscribedTitle, { plan: plan.name }), description: p(t.plans.subscribedDesc, plan.videosPerMonth), variant: "success" });
       callbacks.current.onOpenChange(false);
       callbacks.current.onSubscribed?.();
     },
-    [toast],
+    [toast, t, f, p],
   );
 
   const checkout = useCallback(
@@ -77,15 +93,16 @@ export function PlansDialog({
       setStartingPlanId(plan.id);
       try {
         const result = await api.post<{ checkoutUrl: string; completed: boolean }>("/billing/checkout", { planId: plan.id });
+        trackBeginCheckout(plan);
         if (result.completed) finish(plan);
         else setStep({ kind: "paying", plan, checkoutUrl: result.checkoutUrl });
       } catch (err) {
-        toast({ title: "Couldn't open checkout", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+        toast({ title: t.plans.checkoutFailed, description: i18n.errorMessage(err), variant: "destructive" });
       } finally {
         setStartingPlanId(null);
       }
     },
-    [finish, toast],
+    [finish, toast, t, i18n],
   );
 
   useEffect(() => {
@@ -114,13 +131,13 @@ export function PlansDialog({
       if (event.data.status === "success") {
         setStep({ kind: "confirming", plan: step.plan });
       } else {
-        toast({ title: "Payment wasn't completed", description: "No charge was made. You can pick a plan again." });
+        toast({ title: t.plans.paymentIncomplete, description: t.plans.paymentIncompleteDesc });
         setStep({ kind: "plans" });
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [step, toast]);
+  }, [step, toast, t]);
 
   // The plan is only active once PayPlus's server-to-server callback lands, which can trail
   // the redirect. Polling while paying also covers checkouts finished in a separate tab.
@@ -136,14 +153,14 @@ export function PlansDialog({
       } else if (step.kind === "confirming" && Date.now() - startedAt > CONFIRM_TIMEOUT_MS) {
         clearInterval(interval);
         toast({
-          title: "Payment received, still activating",
-          description: "Your plan will appear on the Billing page within a few minutes. Contact support if it doesn't.",
+          title: t.plans.stillActivatingTitle,
+          description: t.plans.stillActivatingDesc,
         });
         callbacks.current.onOpenChange(false);
       }
     }, step.kind === "confirming" ? 2000 : 4000);
     return () => clearInterval(interval);
-  }, [step, finish, toast]);
+  }, [step, finish, toast, t]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -151,9 +168,9 @@ export function PlansDialog({
         {step.kind === "plans" && (
           <>
             <DialogHeader>
-              <DialogTitle className="text-xl font-bold">Choose a plan to start producing</DialogTitle>
+              <DialogTitle className="text-xl font-bold">{t.plans.title}</DialogTitle>
               <DialogDescription className="text-sm text-muted-foreground">
-                {reason ?? "Channel setup, branding and planning are free. A plan covers the videos you produce each month."}
+                {reason ?? t.plans.defaultReason}
               </DialogDescription>
             </DialogHeader>
             {!billing ? (
@@ -171,14 +188,14 @@ export function PlansDialog({
                     <div key={plan.id} className={cn("flex flex-col gap-3 rounded-xl border border-border p-4", popular && "border-primary ring-1 ring-primary")}>
                       <div className="flex items-center justify-between">
                         <p className="font-semibold">{plan.name}</p>
-                        {current ? <Badge>Current</Badge> : popular && <Badge>Most popular</Badge>}
+                        {current ? <Badge>{t.plans.current}</Badge> : popular && <Badge>{t.plans.mostPopular}</Badge>}
                       </div>
                       <p className="text-3xl font-bold">
                         ${Number(plan.priceUsd).toFixed(0)}
-                        <span className="text-sm font-normal text-muted-foreground">/mo</span>
+                        <span className="text-sm font-normal text-muted-foreground">{t.common.perMonth}</span>
                       </p>
                       <ul className="flex flex-1 flex-col gap-1.5 text-sm">
-                        {plan.features.map((feature) => (
+                        {planFeatures(plan, i18n).map((feature) => (
                           <li key={feature} className="flex gap-2">
                             <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                             {feature}
@@ -191,14 +208,14 @@ export function PlansDialog({
                         loading={startingPlanId === plan.id}
                         onClick={() => checkout(plan)}
                       >
-                        {current ? "Current plan" : `Choose ${plan.name}`}
+                        {current ? t.plans.currentPlan : f(t.plans.choose, { plan: plan.name })}
                       </Button>
                     </div>
                   );
                 })}
               </div>
             )}
-            {billing?.isMockBilling && <p className="mt-3 text-xs text-muted-foreground">Mock billing: choosing a plan activates it without a payment.</p>}
+            {billing?.isMockBilling && <p className="mt-3 text-xs text-muted-foreground">{t.plans.mockNote}</p>}
           </>
         )}
 
@@ -206,16 +223,17 @@ export function PlansDialog({
           <>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-lg font-bold">
-                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setStep({ kind: "plans" })} aria-label="Back to plans">
-                  <ArrowLeft className="h-4 w-4" />
+                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setStep({ kind: "plans" })} aria-label={t.plans.backToPlans}>
+                  <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
                 </Button>
-                {step.plan.name} · ${Number(step.plan.priceUsd).toFixed(0)}/mo
+                {step.plan.name} · ${Number(step.plan.priceUsd).toFixed(0)}
+                {t.common.perMonth}
               </DialogTitle>
-              <DialogDescription className="text-sm text-muted-foreground">Secure payment by PayPlus. Renews monthly, cancel anytime.</DialogDescription>
+              <DialogDescription className="text-sm text-muted-foreground">{t.plans.securePayment}</DialogDescription>
             </DialogHeader>
-            <iframe src={step.checkoutUrl} title="PayPlus payment" className="h-[600px] max-h-[65vh] w-full rounded-lg border border-border bg-white" allow="payment" />
+            <iframe src={step.checkoutUrl} title={t.plans.iframeTitle} className="h-[600px] max-h-[65vh] w-full rounded-lg border border-border bg-white" allow="payment" />
             <a href={step.checkoutUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-              Payment page not loading? Open it in a new tab <ExternalLink className="h-3 w-3" />
+              {t.plans.openNewTab} <ExternalLink className="h-3 w-3" />
             </a>
           </>
         )}
@@ -223,8 +241,8 @@ export function PlansDialog({
         {step.kind === "confirming" && (
           <div className="flex flex-col items-center gap-3 py-12 text-center">
             <span className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-            <p className="font-semibold">Activating your {step.plan.name} plan…</p>
-            <p className="text-sm text-muted-foreground">Payment went through. This usually takes a few seconds.</p>
+            <p className="font-semibold">{f(t.plans.activating, { plan: step.plan.name })}</p>
+            <p className="text-sm text-muted-foreground">{t.plans.activatingDesc}</p>
           </div>
         )}
       </DialogContent>

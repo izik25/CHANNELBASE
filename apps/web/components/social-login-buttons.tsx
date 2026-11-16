@@ -3,6 +3,7 @@
 import * as React from "react";
 import { api, apiUrl } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n/provider";
 
 type Provider = "google";
 
@@ -17,8 +18,8 @@ function GoogleIcon() {
   );
 }
 
-const LABELS: Record<Provider, { label: string; icon: React.ReactNode }> = {
-  google: { label: "Continue with Google", icon: <GoogleIcon /> },
+const ICONS: Record<Provider, React.ReactNode> = {
+  google: <GoogleIcon />,
 };
 
 /**
@@ -26,6 +27,8 @@ const LABELS: Record<Provider, { label: string; icon: React.ReactNode }> = {
  * configured are shown, so nothing renders until credentials are set.
  */
 export function SocialLoginButtons() {
+  const { t } = useI18n();
+  const labels: Record<Provider, string> = { google: t.auth.continueWithGoogle };
   const [enabled, setEnabled] = React.useState<Provider[]>([]);
   const [pending, setPending] = React.useState<Provider | null>(null);
 
@@ -53,14 +56,14 @@ export function SocialLoginButtons() {
               window.location.href = apiUrl(`/auth/${provider}/start`);
             }}
           >
-            {pending !== provider && LABELS[provider].icon}
-            {LABELS[provider].label}
+            {pending !== provider && ICONS[provider]}
+            {labels[provider]}
           </Button>
         ))}
       </div>
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
         <span className="h-px flex-1 bg-border" />
-        or
+        {t.auth.or}
         <span className="h-px flex-1 bg-border" />
       </div>
     </div>

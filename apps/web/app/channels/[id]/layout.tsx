@@ -8,25 +8,28 @@ import { AppShell } from "@/components/app-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n/provider";
+import type { Dictionary } from "@/lib/i18n/dictionaries/en";
 
 interface ChannelDetail {
   channel: { id: string; name: string; tagline: string | null; status: string; avatarUrl: string | null };
 }
 
-const TABS = [
-  { href: "", label: "Overview" },
-  { href: "/content", label: "Content" },
-  { href: "/calendar", label: "Calendar" },
-  { href: "/characters", label: "Characters" },
-  { href: "/brand", label: "Brand" },
-  { href: "/assets", label: "Assets" },
-  { href: "/youtube", label: "YouTube" },
-  { href: "/analytics", label: "Analytics" },
-  { href: "/settings", label: "Settings" },
+const TABS: { href: string; key: keyof Dictionary["channel"]["tabs"] }[] = [
+  { href: "", key: "overview" },
+  { href: "/content", key: "content" },
+  { href: "/calendar", key: "calendar" },
+  { href: "/characters", key: "characters" },
+  { href: "/brand", key: "brand" },
+  { href: "/assets", key: "assets" },
+  { href: "/youtube", key: "youtube" },
+  { href: "/analytics", key: "analytics" },
+  { href: "/settings", key: "settings" },
 ];
 
 export default function ChannelLayout({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useRequireAuth();
+  const { t, label } = useI18n();
   const params = useParams<{ id: string }>();
   const pathname = usePathname();
   const { data, loading } = useApiData<ChannelDetail>(user ? `/channels/${params.id}` : null);
@@ -46,7 +49,7 @@ export default function ChannelLayout({ children }: { children: React.ReactNode 
           ) : (
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-bold tracking-tight">{data.channel.name}</h1>
-              <Badge variant={data.channel.status === "ACTIVE" ? "success" : "secondary"}>{data.channel.status}</Badge>
+              <Badge variant={data.channel.status === "ACTIVE" ? "success" : "secondary"}>{label("status", data.channel.status)}</Badge>
             </div>
           )}
           {data?.channel.tagline && <p className="mt-1 text-sm text-muted-foreground">{data.channel.tagline}</p>}
@@ -63,7 +66,7 @@ export default function ChannelLayout({ children }: { children: React.ReactNode 
               activeTab === tab.href ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
-            {tab.label}
+            {t.channel.tabs[tab.key]}
           </Link>
         ))}
       </nav>

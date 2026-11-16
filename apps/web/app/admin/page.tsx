@@ -13,7 +13,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import { formatDate, formatRelativeTime } from "@/lib/utils";
+import { cn, formatDate as formatDateIn, formatRelativeTime as formatRelativeTimeIn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n/provider";
+import { adminText } from "@/lib/i18n/admin-text";
 
 interface Summary {
   totalUsers: number;
@@ -97,6 +99,12 @@ export default function AdminPage() {
   const { user, loading } = useRequireAuth();
   const router = useRouter();
   const { toast } = useToast();
+  const { locale, setLocale, label } = useI18n();
+  const a = adminText(locale);
+  // Dates follow the admin's language (Hebrew or English), like the rest of the page.
+  const dateLocale = locale === "he" ? "he" : "en";
+  const formatDate = (value: string) => formatDateIn(value, dateLocale);
+  const formatRelativeTime = (value: string) => formatRelativeTimeIn(value, dateLocale);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -114,7 +122,7 @@ export default function AdminPage() {
 
   async function retryJob(id: string) {
     await api.post(`/admin/jobs/${id}/retry`);
-    toast({ title: "Job requeued", variant: "success" });
+    toast({ title: a.jobRequeued, variant: "success" });
     reloadJobs();
   }
 
@@ -133,24 +141,51 @@ export default function AdminPage() {
 
   return (
     <AppShell>
-      <h1 className="mb-1 text-2xl font-bold tracking-tight">Admin</h1>
-      <p className="mb-6 text-sm text-muted-foreground">Customers, usage, and provider cost — never shown on the customer-facing product.</p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="mb-1 text-2xl font-bold tracking-tight">{a.title}</h1>
+          <p className="text-sm text-muted-foreground">{a.subtitle}</p>
+        </div>
+        <div role="radiogroup" aria-label={a.language} className="inline-flex rounded-lg border border-border bg-secondary p-1 text-sm">
+          {(
+            [
+              ["he", "עברית"],
+              ["en", "English"],
+            ] as const
+          ).map(([code, name]) => {
+            const active = (locale === "he" ? "he" : "en") === code;
+            return (
+              <button
+                key={code}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                lang={code}
+                onClick={() => !active && setLocale(code)}
+                className={cn("rounded-md px-3 py-1 font-medium transition-colors", active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+              >
+                {name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <StatCard label="Customers" value={summary?.totalUsers} />
-        <StatCard label="Channels" value={summary?.totalChannels} />
-        <StatCard label="Episodes" value={summary?.totalEpisodes} />
-        <StatCard label="Total provider cost" value={summary ? `$${summary.totalCostUsd.toFixed(2)}` : undefined} />
-        <StatCard label="Credits charged" value={summary?.totalCreditsCharged.toFixed(0)} />
+        <StatCard label={a.stats.customers} value={summary?.totalUsers} />
+        <StatCard label={a.stats.channels} value={summary?.totalChannels} />
+        <StatCard label={a.stats.episodes} value={summary?.totalEpisodes} />
+        <StatCard label={a.stats.totalCost} value={summary ? `$${summary.totalCostUsd.toFixed(2)}` : undefined} />
+        <StatCard label={a.stats.creditsCharged} value={summary?.totalCreditsCharged.toFixed(0)} />
       </div>
 
       <Tabs defaultValue="customers">
         <TabsList>
-          <TabsTrigger value="customers">Customers</TabsTrigger>
-          <TabsTrigger value="channels">Channels</TabsTrigger>
-          <TabsTrigger value="subscriptions">Subscriptions</TabsTrigger>
-          <TabsTrigger value="jobs">Failed jobs</TabsTrigger>
-          <TabsTrigger value="providers">Providers</TabsTrigger>
+          <TabsTrigger value="customers">{a.tabs.customers}</TabsTrigger>
+          <TabsTrigger value="channels">{a.tabs.channels}</TabsTrigger>
+          <TabsTrigger value="subscriptions">{a.tabs.subscriptions}</TabsTrigger>
+          <TabsTrigger value="jobs">{a.tabs.jobs}</TabsTrigger>
+          <TabsTrigger value="providers">{a.tabs.providers}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="customers">
@@ -161,14 +196,14 @@ export default function AdminPage() {
               ) : (
                 <table className="w-full min-w-[800px] text-sm">
                   <thead>
-                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                      <th className="pb-2 font-medium">Customer</th>
-                      <th className="pb-2 font-medium">Plan</th>
-                      <th className="pb-2 font-medium">Channels</th>
-                      <th className="pb-2 font-medium">Credit balance</th>
-                      <th className="pb-2 font-medium">Provider cost</th>
-                      <th className="pb-2 font-medium">Credits used</th>
-                      <th className="pb-2 font-medium">Joined</th>
+                    <tr className="border-b border-border text-start text-xs text-muted-foreground">
+                      <th className="pb-2 font-medium">{a.cols.customer}</th>
+                      <th className="pb-2 font-medium">{a.cols.plan}</th>
+                      <th className="pb-2 font-medium">{a.cols.channels}</th>
+                      <th className="pb-2 font-medium">{a.cols.creditBalance}</th>
+                      <th className="pb-2 font-medium">{a.cols.providerCost}</th>
+                      <th className="pb-2 font-medium">{a.cols.creditsUsed}</th>
+                      <th className="pb-2 font-medium">{a.cols.joined}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -178,7 +213,7 @@ export default function AdminPage() {
                           <p className="font-medium">{c.email}</p>
                           {c.role === "ADMIN" && (
                             <Badge variant="default" className="mt-0.5">
-                              Admin
+                              {a.adminBadge}
                             </Badge>
                           )}
                         </td>
@@ -205,13 +240,13 @@ export default function AdminPage() {
               ) : (
                 <table className="w-full min-w-[700px] text-sm">
                   <thead>
-                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                      <th className="pb-2 font-medium">Channel</th>
-                      <th className="pb-2 font-medium">Owner</th>
-                      <th className="pb-2 font-medium">Status</th>
-                      <th className="pb-2 font-medium">Episodes</th>
-                      <th className="pb-2 font-medium">Provider cost</th>
-                      <th className="pb-2 font-medium">Credits used</th>
+                    <tr className="border-b border-border text-start text-xs text-muted-foreground">
+                      <th className="pb-2 font-medium">{a.cols.channel}</th>
+                      <th className="pb-2 font-medium">{a.cols.owner}</th>
+                      <th className="pb-2 font-medium">{a.cols.status}</th>
+                      <th className="pb-2 font-medium">{a.cols.episodes}</th>
+                      <th className="pb-2 font-medium">{a.cols.providerCost}</th>
+                      <th className="pb-2 font-medium">{a.cols.creditsUsed}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -220,7 +255,7 @@ export default function AdminPage() {
                         <td className="py-2.5 font-medium">{c.name}</td>
                         <td className="py-2.5 text-muted-foreground">{c.user.email}</td>
                         <td className="py-2.5">
-                          <Badge variant={c.status === "ACTIVE" ? "success" : "secondary"}>{c.status}</Badge>
+                          <Badge variant={c.status === "ACTIVE" ? "success" : "secondary"}>{label("status", c.status)}</Badge>
                         </td>
                         <td className="py-2.5">{c._count.episodes}</td>
                         <td className="py-2.5 font-medium">${c.totalCostUsd.toFixed(2)}</td>
@@ -240,17 +275,18 @@ export default function AdminPage() {
               {!subscriptionsData ? (
                 <Skeleton className="h-32" />
               ) : subscriptionsData.subscriptions.length === 0 ? (
-                <p className="py-4 text-sm text-muted-foreground">No subscriptions yet.</p>
+                <p className="py-4 text-sm text-muted-foreground">{a.noSubscriptions}</p>
               ) : (
                 subscriptionsData.subscriptions.map((s) => (
                   <div key={s.id} className="flex items-center justify-between py-3">
                     <div>
                       <p className="text-sm font-medium">{s.user.email}</p>
                       <p className="text-xs text-muted-foreground">
-                        {s.plan.name} · ${Number(s.plan.priceUsd).toFixed(0)}/mo · {s.billingProvider}
+                        {s.plan.name} · ${Number(s.plan.priceUsd).toFixed(0)}
+                        {a.perMonth} · {s.billingProvider}
                       </p>
                     </div>
-                    <Badge variant={s.status === "ACTIVE" ? "success" : "secondary"}>{s.status}</Badge>
+                    <Badge variant={s.status === "ACTIVE" ? "success" : "secondary"}>{label("status", s.status)}</Badge>
                   </div>
                 ))
               )}
@@ -264,7 +300,7 @@ export default function AdminPage() {
               {!jobsData ? (
                 <Skeleton className="h-32" />
               ) : jobsData.jobs.length === 0 ? (
-                <p className="py-4 text-sm text-muted-foreground">No failed jobs.</p>
+                <p className="py-4 text-sm text-muted-foreground">{a.noFailedJobs}</p>
               ) : (
                 jobsData.jobs.map((job) => (
                   <div key={job.id} className="flex items-center justify-between gap-4 py-3">
@@ -275,7 +311,7 @@ export default function AdminPage() {
                     <div className="flex shrink-0 items-center gap-2">
                       <span className="text-xs text-muted-foreground">{formatRelativeTime(job.updatedAt)}</span>
                       <Button size="sm" variant="outline" onClick={() => retryJob(job.id)}>
-                        Retry
+                        {a.retry}
                       </Button>
                     </div>
                   </div>
@@ -296,13 +332,13 @@ export default function AdminPage() {
                     <div>
                       <p className="text-sm font-medium">{p.displayName ?? p.providerName}</p>
                       <p className="text-xs text-muted-foreground">
-                        {p.category} · priority {p.priority}
+                        {p.category} · {a.priority.replace("{n}", String(p.priority))}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Badge variant={p.enabled ? "success" : "outline"}>{p.enabled ? "Enabled" : "Disabled"}</Badge>
+                      <Badge variant={p.enabled ? "success" : "outline"}>{p.enabled ? a.enabled : a.disabled}</Badge>
                       <Button size="sm" variant="outline" onClick={() => toggleProvider(p)}>
-                        {p.enabled ? "Disable" : "Enable"}
+                        {p.enabled ? a.disable : a.enable}
                       </Button>
                     </div>
                   </div>
@@ -316,35 +352,35 @@ export default function AdminPage() {
       <Dialog open={!!selectedCustomerId} onOpenChange={(open) => !open && setSelectedCustomerId(null)}>
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{customerDetail?.user.email ?? "Customer"}</DialogTitle>
+            <DialogTitle>{customerDetail?.user.email ?? a.customerFallback}</DialogTitle>
           </DialogHeader>
           {detailLoading || !customerDetail ? (
             <Skeleton className="h-64" />
           ) : (
             <div className="flex flex-col gap-5 text-sm">
               <div className="grid grid-cols-3 gap-3">
-                <MiniStat label="Credit balance" value={Math.round(Number(customerDetail.user.creditWallet?.balance ?? 0)).toLocaleString()} />
-                <MiniStat label="Plan" value={customerDetail.user.subscriptions[0]?.plan.name ?? "Free"} />
-                <MiniStat label="Joined" value={formatDate(customerDetail.user.createdAt)} />
+                <MiniStat label={a.cols.creditBalance} value={Math.round(Number(customerDetail.user.creditWallet?.balance ?? 0)).toLocaleString()} />
+                <MiniStat label={a.cols.plan} value={customerDetail.user.subscriptions[0]?.plan.name ?? a.free} />
+                <MiniStat label={a.cols.joined} value={formatDate(customerDetail.user.createdAt)} />
               </div>
 
               <div className="grid grid-cols-3 gap-3">
-                <MiniStat label="Cost (this month)" value={`$${customerDetail.monthly.totalCostUsd.toFixed(2)}`} />
-                <MiniStat label="Credits (this month)" value={customerDetail.monthly.totalCredits.toFixed(0)} />
-                <MiniStat label="Generation events" value={customerDetail.monthly.eventCount} />
+                <MiniStat label={a.costThisMonth} value={`$${customerDetail.monthly.totalCostUsd.toFixed(2)}`} />
+                <MiniStat label={a.creditsThisMonth} value={customerDetail.monthly.totalCredits.toFixed(0)} />
+                <MiniStat label={a.generationEvents} value={customerDetail.monthly.eventCount} />
               </div>
 
               <div>
-                <p className="mb-2 font-medium">Cost by provider</p>
+                <p className="mb-2 font-medium">{a.costByProvider}</p>
                 {customerDetail.providerBreakdown.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No usage yet.</p>
+                  <p className="text-xs text-muted-foreground">{a.noUsage}</p>
                 ) : (
                   <div className="flex flex-col gap-1">
                     {customerDetail.providerBreakdown.map((p) => (
                       <div key={p.provider} className="flex items-center justify-between text-xs">
                         <span>{p.provider}</span>
                         <span className="font-medium">
-                          ${p.totalCostUsd.toFixed(2)} ({p.eventCount} events)
+                          ${p.totalCostUsd.toFixed(2)} ({a.events.replace("{n}", String(p.eventCount))})
                         </span>
                       </div>
                     ))}
@@ -353,22 +389,22 @@ export default function AdminPage() {
               </div>
 
               <div>
-                <p className="mb-2 font-medium">Channels ({customerDetail.user.channels.length})</p>
+                <p className="mb-2 font-medium">{a.channelsCount.replace("{n}", String(customerDetail.user.channels.length))}</p>
                 <div className="flex flex-col gap-1">
                   {customerDetail.user.channels.map((c) => (
                     <div key={c.id} className="flex items-center justify-between text-xs">
                       <span>{c.name}</span>
-                      <Badge variant={c.status === "ACTIVE" ? "success" : "secondary"}>{c.status}</Badge>
+                      <Badge variant={c.status === "ACTIVE" ? "success" : "secondary"}>{label("status", c.status)}</Badge>
                     </div>
                   ))}
                 </div>
               </div>
 
               <div>
-                <p className="mb-2 font-medium">Recent usage events</p>
+                <p className="mb-2 font-medium">{a.recentEvents}</p>
                 <div className="flex flex-col divide-y divide-border">
                   {customerDetail.recentEvents.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">No usage events yet.</p>
+                    <p className="text-xs text-muted-foreground">{a.noEvents}</p>
                   ) : (
                     customerDetail.recentEvents.slice(0, 15).map((e) => (
                       <div key={e.id} className="flex items-center justify-between py-1.5 text-xs">

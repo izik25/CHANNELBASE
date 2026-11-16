@@ -11,9 +11,12 @@ import { Input, Label } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SocialLoginButtons } from "@/components/social-login-buttons";
 import { LegalNotice } from "@/components/legal";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { useI18n } from "@/lib/i18n/provider";
 
 export default function LoginPage() {
   const { login } = useAuth();
+  const { t, errorMessage } = useI18n();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,41 +37,42 @@ export default function LoginPage() {
       await login(email, password);
       router.push("/dashboard");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Something went wrong.");
+      setError(err instanceof ApiError ? errorMessage(err) : t.common.somethingWrong);
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-hero px-4">
+    <div className="relative flex min-h-screen items-center justify-center bg-gradient-hero px-4">
+      <LanguageSwitcher className="absolute end-4 top-4" />
       <Card className="w-full max-w-sm animate-fade-in">
         <CardHeader className="items-center text-center">
           <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
             <Sparkles className="h-5 w-5" />
           </div>
-          <CardTitle className="text-xl">Welcome back</CardTitle>
-          <CardDescription>Sign in to keep building your channels.</CardDescription>
+          <CardTitle className="text-xl">{t.auth.welcomeBack}</CardTitle>
+          <CardDescription>{t.auth.loginDesc}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <SocialLoginButtons />
           <form onSubmit={onSubmit} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+              <Label htmlFor="email">{t.auth.email}</Label>
+              <Input id="email" type="email" dir="ltr" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t.auth.emailPlaceholder} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">{t.auth.password}</Label>
               <Input id="password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
             <Button type="submit" loading={loading} className="mt-1">
-              Sign in
+              {t.common.signIn}
             </Button>
             <p className="text-center text-xs text-muted-foreground">
-              New here?{" "}
+              {t.auth.newHere}{" "}
               <Link href="/register" className="font-medium text-primary hover:underline">
-                Create an account
+                {t.auth.createAnAccount}
               </Link>
             </p>
           </form>

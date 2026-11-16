@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { SocialLoginButtons } from "@/components/social-login-buttons";
 import { LegalNotice } from "@/components/legal";
+import { useI18n } from "@/lib/i18n/provider";
 
 export type AuthMode = "register" | "login";
 
@@ -25,6 +26,8 @@ export function AuthDialog({
   onAuthenticated: () => void;
 }) {
   const { login, register } = useAuth();
+  const { t, errorMessage } = useI18n();
+  const a = t.auth;
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -48,7 +51,7 @@ export function AuthDialog({
       else await login(email, password);
       onAuthenticated();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Something went wrong.");
+      setError(err instanceof ApiError ? errorMessage(err) : t.common.somethingWrong);
     } finally {
       setLoading(false);
     }
@@ -63,9 +66,9 @@ export function AuthDialog({
           <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
             <Sparkles className="h-5 w-5" />
           </div>
-          <DialogTitle className="text-xl font-semibold">{isRegister ? "Create your account" : "Welcome back"}</DialogTitle>
+          <DialogTitle className="text-xl font-semibold">{isRegister ? a.createTitle : a.welcomeBack}</DialogTitle>
           <DialogDescription className="text-sm text-muted-foreground">
-            {isRegister ? "Free to sign up. Your channel idea is saved and waiting." : "Sign in to keep building your channel."}
+            {isRegister ? a.dialogRegisterDesc : a.dialogLoginDesc}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
@@ -73,16 +76,16 @@ export function AuthDialog({
           <form onSubmit={onSubmit} className="flex flex-col gap-4">
             {isRegister && (
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="auth-name">Name</Label>
-                <Input id="auth-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ada Lovelace" />
+                <Label htmlFor="auth-name">{a.name}</Label>
+                <Input id="auth-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={a.namePlaceholder} />
               </div>
             )}
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="auth-email">Email</Label>
-              <Input id="auth-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+              <Label htmlFor="auth-email">{a.email}</Label>
+              <Input id="auth-email" type="email" dir="ltr" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={a.emailPlaceholder} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="auth-password">Password</Label>
+              <Label htmlFor="auth-password">{a.password}</Label>
               <Input
                 id="auth-password"
                 type="password"
@@ -90,15 +93,15 @@ export function AuthDialog({
                 minLength={isRegister ? 8 : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={isRegister ? "At least 8 characters" : "••••••••"}
+                placeholder={isRegister ? a.passwordMin : "••••••••"}
               />
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
             <Button type="submit" loading={loading} className="mt-1">
-              {isRegister ? "Create account" : "Sign in"}
+              {isRegister ? a.createAccount : t.common.signIn}
             </Button>
             <p className="text-center text-xs text-muted-foreground">
-              {isRegister ? "Already have an account? " : "New here? "}
+              {isRegister ? a.haveAccount : a.newHere}{" "}
               <button
                 type="button"
                 className="font-medium text-primary hover:underline"
@@ -107,7 +110,7 @@ export function AuthDialog({
                   setError(null);
                 }}
               >
-                {isRegister ? "Sign in" : "Create an account"}
+                {isRegister ? t.common.signIn : a.createAnAccount}
               </button>
             </p>
           </form>

@@ -2,6 +2,12 @@
 const nextConfig = {
   reactStrictMode: true,
   transpilePackages: ["@channelbase/shared"],
+  // Reads its IP database from disk next to its own source, so it must stay in node_modules.
+  serverExternalPackages: ["geoip-country"],
+  // No separate pricing page: send ads/old links to the homepage section (not listed in the sitemap).
+  async redirects() {
+    return [{ source: "/pricing", destination: "/#pricing", statusCode: 301 }];
+  },
   images: {
     remotePatterns: [
       { protocol: "http", hostname: "localhost" },
