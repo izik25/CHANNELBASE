@@ -163,8 +163,24 @@ model User {
   creditWallet     CreditWallet?
   usageEvents      UsageEvent[]
   auditLogs        AuditLog[]
+  passwordResets   PasswordResetToken[]
 
   @@index([email])
+}
+
+/// A "forgot password" link. Only a SHA-256 of the emailed token is stored; it expires after an
+/// hour and works once. Requesting a new link voids the older unused ones.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Session {

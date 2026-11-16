@@ -10,6 +10,8 @@ import { Input, Label } from "@/components/ui/input";
 import { SocialLoginButtons } from "@/components/social-login-buttons";
 import { LegalNotice } from "@/components/legal";
 import { useI18n } from "@/lib/i18n/provider";
+import { useAuthProviders } from "@/lib/auth-providers";
+import Link from "next/link";
 
 export type AuthMode = "register" | "login";
 
@@ -29,6 +31,7 @@ export function AuthDialog({
   const { t, errorMessage } = useI18n();
   const a = t.auth;
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const providers = useAuthProviders();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -85,7 +88,14 @@ export function AuthDialog({
               <Input id="auth-email" type="email" dir="ltr" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={a.emailPlaceholder} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="auth-password">{a.password}</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="auth-password">{a.password}</Label>
+                {!isRegister && providers?.passwordReset && (
+                  <Link href="/forgot-password" className="text-xs font-medium text-primary hover:underline">
+                    {a.forgotLink}
+                  </Link>
+                )}
+              </div>
               <Input
                 id="auth-password"
                 type="password"

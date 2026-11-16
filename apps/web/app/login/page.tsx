@@ -12,9 +12,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { SocialLoginButtons } from "@/components/social-login-buttons";
 import { LegalNotice } from "@/components/legal";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { useAuthProviders } from "@/lib/auth-providers";
 import { useI18n } from "@/lib/i18n/provider";
 
 export default function LoginPage() {
+  const providers = useAuthProviders();
   const { login } = useAuth();
   const { t, errorMessage } = useI18n();
   const router = useRouter();
@@ -62,7 +64,14 @@ export default function LoginPage() {
               <Input id="email" type="email" dir="ltr" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t.auth.emailPlaceholder} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="password">{t.auth.password}</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="password">{t.auth.password}</Label>
+                {providers?.passwordReset && (
+                  <Link href="/forgot-password" className="text-xs font-medium text-primary hover:underline">
+                    {t.auth.forgotLink}
+                  </Link>
+                )}
+              </div>
               <Input id="password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}

@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError } from "@/lib/api-client";
+import { LEGAL_CONTACT_EMAIL } from "@/lib/legal";
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, dirOf, type Locale } from "./config";
 import { format, plural, rich, type Plural, type Vars } from "./format";
 import type { Dictionary } from "./dictionaries/en";
@@ -90,6 +91,10 @@ export function I18nProvider({
             return t.errors.paymentsSoon;
           case "CHANNEL_LIMIT_REACHED":
             return t.errors.channelLimitReached;
+          case "RESET_LINK_INVALID":
+            return t.auth.resetInvalid;
+          case "EMAIL_UNAVAILABLE":
+            return format(t.auth.resetUnavailable, { email: LEGAL_CONTACT_EMAIL });
           case "SUBSCRIPTION_REQUIRED":
             if (/network/i.test(err.message)) return t.errors.freeBuildUsedOnNetwork;
             if (/first channel/i.test(err.message)) return t.errors.firstChannelFree;

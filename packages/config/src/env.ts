@@ -107,6 +107,11 @@ const envSchema = z.object({
   META_CAPI_TEST_EVENT_CODE: z.string().optional(),
   META_GRAPH_API_VERSION: z.string().default("v23.0"),
 
+  // Transactional email (password reset) through Resend. Without a key, no email is sent and the
+  // web app hides "Forgot password?".
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().default("ChannelBase <noreply@channelbase.online>"),
+
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
 

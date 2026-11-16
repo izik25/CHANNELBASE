@@ -11,6 +11,8 @@ import { recordAuditLog } from "../lib/audit.js";
 import { exchangeGoogleCode, googleAuthorizationUrl, isGoogleConfigured, type GoogleIdentity } from "../lib/social-login.js";
 import { OAUTH_STATE_TTL_SECONDS, oauthCookieAttrs, readCookie } from "../lib/oauth-state.js";
 import { getVideoQuota } from "../services/subscription-service.js";
+import { emailConfigured, sendEmail } from "../lib/mailer.js";
+import { EMAIL_LOCALES, passwordResetEmail } from "../lib/password-reset-email.js";
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SIGNUP_BONUS_CREDITS = 200;
@@ -22,6 +24,22 @@ const registerSchema = z.object({
   password: z.string().min(8, "Password must be at least 8 characters."),
   name: z.string().min(1).optional(),
 });
+
+/** A reset link works for an hour. */
+const RESET_TTL_MS = 60 * 60 * 1000;
+const RESET_LINK_INVALID = "This reset link is invalid or has expired. Request a new one.";
+
+const forgotSchema = z.object({
+  email: z.string().trim().email().max(254),
+  locale: z.enum(EMAIL_LOCALES).optional(),
+});
+
+const resetSchema = z.object({
+  token: z.string().min(20).max(200),
+  password: z.string().min(8, "Password must be at least 8 characters.").max(200),
+});
+
+const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -114,7 +132,53 @@ export default async function authRoutes(app: FastifyInstance) {
   });
 
   /** Which social sign-in buttons the web app should show. */
-  app.get("/auth/providers", async () => ({ google: isGoogleConfigured() }));
+  app.get("/auth/providers", async () => ({ google: isGoogleConfigured(), passwordReset: emailConfigured() }));
+
+  /**
+   * "Forgot password": emails a single-use link when the address has an account. The answer is the
+   * same either way, so it can't be used to find out who is registered.
+   */
+  app.post("/auth/forgot-password", { config: { rateLimit: { max: 5, timeWindow: "1 hour" } } }, async (request) => {
+    const body = forgotSchema.parse(request.body);
+    if (!emailConfigured()) throw new HttpError(503, "Password reset is not available right now.", "EMAIL_UNAVAILABLE");
+
+    const user = await prisma.user.findFirst({ where: { email: { equals: body.email, mode: "insensitive" }, deletedAt: null } });
+    if (user) {
+      const token = crypto.randomBytes(32).toString("base64url");
+      await prisma.$transaction([
+        // A new link voids any older unused ones.
+        prisma.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } }),
+        prisma.passwordResetToken.create({ data: { userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + RESET_TTL_MS) } }),
+      ]);
+      // In the fragment, so the token never reaches server logs or Referer headers.
+      const link = `${env.APP_URL}/reset-password#token=${token}`;
+      // Not awaited: the response takes the same time whether or not the account exists.
+      void sendEmail({ to: user.email, ...passwordResetEmail(body.locale ?? "en", link) }).catch((err: Error) =>
+        request.log.error({ err: err.message, userId: user.id }, "password reset email failed"),
+      );
+      await recordAuditLog({ userId: user.id, action: "user.password_reset_requested", entityType: "User", entityId: user.id, ipAddress: request.ip });
+    }
+    return { ok: true };
+  });
+
+  /** Sets a new password from a reset link, then signs the account out everywhere. */
+  app.post("/auth/reset-password", { config: { rateLimit: { max: 10, timeWindow: "1 hour" } } }, async (request) => {
+    const body = resetSchema.parse(request.body);
+    const record = await prisma.passwordResetToken.findUnique({ where: { tokenHash: sha256(body.token) } });
+    if (!record || record.usedAt || record.expiresAt < new Date()) throw new HttpError(400, RESET_LINK_INVALID, "RESET_LINK_INVALID");
+
+    const passwordHash = await hashPassword(body.password);
+    // Claimed atomically, so one link can't be used twice by two quick submits.
+    const claimed = await prisma.passwordResetToken.updateMany({ where: { id: record.id, usedAt: null }, data: { usedAt: new Date() } });
+    if (claimed.count === 0) throw new HttpError(400, RESET_LINK_INVALID, "RESET_LINK_INVALID");
+
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: record.userId }, data: { passwordHash } }),
+      prisma.session.deleteMany({ where: { userId: record.userId } }),
+    ]);
+    await recordAuditLog({ userId: record.userId, action: "user.password_reset", entityType: "User", entityId: record.userId, ipAddress: request.ip });
+    return { ok: true };
+  });
 
   app.get("/auth/google/start", async (_request, reply) => {
     if (!isGoogleConfigured()) {

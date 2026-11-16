@@ -38,13 +38,15 @@ function toEmbed(url: string): Embed {
 export function DemoSection({ demo, sample }: { demo: DemoConfig; sample: SampleChannelConfig }) {
   const { t } = useI18n();
   const l = t.landing;
+  // Hidden until there's a real channel (URL) or real stills: an empty "coming soon" slot reads as a brand-new site.
+  const showSample = Boolean(sample.url) || sample.stills.length > 0;
   return (
     <section id="demo" className="container scroll-mt-16 py-16 sm:py-20">
       <div className="mx-auto mb-10 max-w-2xl text-center">
         <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{l.demoTitle}</h2>
         <p className="mt-2 text-muted-foreground">{l.demoIntro}</p>
       </div>
-      <div className="mx-auto grid max-w-5xl grid-cols-1 gap-6 lg:grid-cols-[1.6fr_1fr]">
+      <div className={cn("mx-auto grid grid-cols-1 gap-6", showSample ? "max-w-5xl lg:grid-cols-[1.6fr_1fr]" : "max-w-4xl")}>
         <figure id="demo-video" className="flex flex-col gap-2">
           <div className="relative aspect-video overflow-hidden rounded-xl border border-border bg-secondary/40">
             {demo.videoUrl ? (
@@ -62,6 +64,7 @@ export function DemoSection({ demo, sample }: { demo: DemoConfig; sample: Sample
           <figcaption className="text-xs text-muted-foreground">{l.demoCaption}</figcaption>
         </figure>
 
+        {showSample && (
         <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
           <div className="flex items-center gap-2">
             <Tv className="h-5 w-5 text-primary" aria-hidden />
@@ -93,6 +96,7 @@ export function DemoSection({ demo, sample }: { demo: DemoConfig; sample: Sample
             </button>
           )}
         </div>
+        )}
       </div>
     </section>
   );
