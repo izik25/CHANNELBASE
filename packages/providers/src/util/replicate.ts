@@ -5,6 +5,26 @@ const log = createLogger("provider:replicate");
 
 const BASE_URL = "https://api.replicate.com/v1";
 const POLL_INTERVAL_MS = 4000;
+/** Throttled (429) requests are retried this many times before giving up. */
+const MAX_THROTTLE_RETRIES = 10;
+
+/**
+ * How long to wait after a 429: what Replicate asks for (Retry-After header or retry_after in
+ * the body, default 10s) plus a random spread that grows with each attempt, so parallel
+ * requests don't all come back at the same moment. Capped at a minute.
+ */
+export function throttleDelayMs(retryAfterHeader: string | null, body: string, attempt: number, random = Math.random): number {
+  let seconds = Number(retryAfterHeader);
+  if (!retryAfterHeader || !Number.isFinite(seconds)) {
+    try {
+      seconds = Number((JSON.parse(body) as { retry_after?: unknown }).retry_after);
+    } catch {
+      seconds = Number.NaN;
+    }
+  }
+  if (!Number.isFinite(seconds) || seconds < 0) seconds = 10;
+  return Math.min(60_000, Math.round(seconds * 1000 + random() * 4000 * (attempt + 1)));
+}
 
 export interface SchemaProperty {
   type?: string;
@@ -53,9 +73,20 @@ export class ReplicateClient {
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const res = await fetch(`${BASE_URL}${path}`, { ...init, headers: { ...this.headers(), ...(init.headers as Record<string, string>) } });
-    if (!res.ok) throw new ProviderRequestError(this.providerName, `Replicate ${init.method ?? "GET"} ${path} failed (${res.status}): ${(await res.text()).slice(0, 800)}`);
-    return (await res.json()) as T;
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetch(`${BASE_URL}${path}`, { ...init, headers: { ...this.headers(), ...(init.headers as Record<string, string>) } });
+      // 429 = throttled before anything was created, so retrying can't double-charge. Replicate
+      // throttles hard on low-credit accounts (1 request at a time, 6/min), which used to fail
+      // every scene but the first when a video's scenes went out in parallel.
+      if (res.status === 429 && attempt < MAX_THROTTLE_RETRIES) {
+        const waitMs = throttleDelayMs(res.headers.get("retry-after"), await res.text(), attempt);
+        log.warn({ path, attempt: attempt + 1, waitMs }, "Replicate throttled the request; waiting and retrying");
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        continue;
+      }
+      if (!res.ok) throw new ProviderRequestError(this.providerName, `Replicate ${init.method ?? "GET"} ${path} failed (${res.status}): ${(await res.text()).slice(0, 800)}`);
+      return (await res.json()) as T;
+    }
   }
 
   /** "owner/name" or "owner/name:version". Cached per process. */
