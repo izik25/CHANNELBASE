@@ -39,6 +39,8 @@ interface ChannelDetail {
 }
 
 const POLL_MS = 5000;
+/** How long the page waits for a new YouTube channel before offering to reconnect another account. */
+const STUCK_AFTER_MS = 30_000;
 
 export default function ChannelYouTubePage() {
   const params = useParams<{ id: string }>();
@@ -102,6 +104,19 @@ export default function ChannelYouTubePage() {
     };
   }, [account?.status, sync]);
 
+  // Still pending after a while usually means the channel was made under another Google
+  // identity (another signed-in account, or a Brand Account) — offer to reconnect and pick it.
+  const [waitedLong, setWaitedLong] = useState(false);
+  useEffect(() => {
+    if (account?.status !== "pending") return;
+    const timer = setTimeout(() => setWaitedLong(true), STUCK_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [account?.status]);
+
+  const connect = () => {
+    window.location.href = authenticatedApiUrl(`/channels/${params.id}/youtube/connect`);
+  };
+
   async function disconnect() {
     if (!account || !window.confirm(y.disconnectConfirm)) return;
     await api.delete(`/platform-accounts/${account.id}`);
@@ -125,7 +140,7 @@ export default function ChannelYouTubePage() {
               <h2 className="text-2xl font-bold tracking-tight">{f(y.putOn, { name: channelName || y.yourChannel })}</h2>
               <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{y.intro}</p>
             </div>
-            <Button size="lg" className="px-8" onClick={() => (window.location.href = authenticatedApiUrl(`/channels/${params.id}/youtube/connect`))}>
+            <Button size="lg" className="px-8" onClick={connect}>
               <Youtube className="h-4 w-4" />
               {y.connect}
             </Button>
@@ -148,6 +163,7 @@ export default function ChannelYouTubePage() {
             </div>
             <ol className="flex flex-col gap-4">
               <Instruction n={1} title={y.step1}>
+                <p className="text-xs text-muted-foreground">{y.step1Hint}</p>
                 <Button className="w-fit" onClick={() => window.open(data.createChannelUrl, "_blank", "noopener")}>
                   <ExternalLink className="h-4 w-4" />
                   {y.openYoutube}
@@ -162,6 +178,16 @@ export default function ChannelYouTubePage() {
               <Loader2 className="h-4 w-4 animate-spin" />
               {y.waiting}
             </div>
+            {waitedLong && (
+              <div className="animate-fade-in rounded-lg border border-accent/40 bg-accent/5 p-4 text-sm">
+                <p className="font-medium">{y.stuckTitle}</p>
+                <p className="mt-1 text-muted-foreground">{y.stuckDesc}</p>
+                <Button variant="outline" size="sm" className="mt-3" onClick={connect}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {y.reconnect}
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

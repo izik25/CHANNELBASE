@@ -495,6 +495,10 @@ export const en = {
     pendingDesc:
       "This Google account doesn't have a YouTube channel yet. YouTube requires you to create it yourself — it takes one click, and we'll pick it up automatically.",
     step1: "Open YouTube and click “Create channel”",
+    step1Hint: "Make sure YouTube is signed in with the same Google account you just approved.",
+    stuckTitle: "Created the channel and it still isn't showing up?",
+    stuckDesc: "The channel was probably created in a different Google account than the one you approved (YouTube was open on another account), or YouTube made it a separate channel (a Brand Account). Reconnect and pick the account or channel you just created — we'll detect it right away.",
+    reconnect: "Reconnect and choose the channel",
     openYoutube: "Open YouTube",
     step2: "Use this name for the channel",
     step3: "Come back here — we'll detect it and set everything up",
