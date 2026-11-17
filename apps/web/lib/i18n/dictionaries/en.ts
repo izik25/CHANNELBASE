@@ -41,6 +41,13 @@ export const en = {
     signOut: "Sign out",
   },
 
+  timer: {
+    elapsed: "Running for",
+    minutesLeft: "About {n} min left",
+    underMinute: "Less than a minute left",
+    longer: "Taking a bit longer than usual — still working",
+  },
+
   landing: {
     howItWorks: "How it works",
     pricing: "Pricing",

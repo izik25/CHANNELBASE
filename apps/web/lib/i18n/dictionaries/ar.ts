@@ -34,6 +34,13 @@ export const ar: Dictionary = {
     signOut: "تسجيل الخروج",
   },
 
+  timer: {
+    elapsed: "يعمل منذ",
+    minutesLeft: "متبقٍ حوالي {n} د",
+    underMinute: "أقل من دقيقة متبقية",
+    longer: "يستغرق وقتًا أطول قليلًا من المعتاد — ما زال يعمل",
+  },
+
   landing: {
     howItWorks: "كيف يعمل",
     pricing: "الأسعار",

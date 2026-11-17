@@ -8,6 +8,7 @@ import { createAndEnqueueJobRun } from "../services/job-service.js";
 import { claimVideoForEpisode, getVideoQuota } from "../services/subscription-service.js";
 import { assertSpendAllowed } from "../services/spend-guard.js";
 import { subscribeToEpisodeProgress, type EpisodeProgressEvent } from "../lib/pubsub.js";
+import { episodeEta } from "../services/production-eta.js";
 
 async function getOwnedEpisodeOrThrow(episodeId: string, userId: string, role: "USER" | "ADMIN") {
   const episode = await prisma.episode.findUnique({ where: { id: episodeId }, include: { channel: true } });
@@ -168,6 +169,16 @@ export default async function episodeRoutes(app: FastifyInstance) {
       if (closed) return;
       reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
     };
+    // While it runs, every event also carries when this run began and when it should be done,
+    // so the page can show a ticking clock and the creator can see it isn't stuck.
+    const sendLive = async (event: EpisodeProgressEvent) => {
+      const eta = TERMINAL.has(event.status) ? null : await episodeEta(episode.id).catch(() => null);
+      send(eta ? { ...event, ...eta } : event);
+    };
+    const pipelineProgress = (status: (typeof EPISODE_PIPELINE_ORDER)[number]) => {
+      const stageIndex = EPISODE_PIPELINE_ORDER.indexOf(status);
+      return stageIndex >= 0 ? Math.round((stageIndex / (EPISODE_PIPELINE_ORDER.length - 1)) * 100) : 0;
+    };
     const finish = () => {
       if (closed) return;
       closed = true;
@@ -178,7 +189,7 @@ export default async function episodeRoutes(app: FastifyInstance) {
     };
 
     request.raw.on("close", finish);
-    send({ episodeId: episode.id, status: episode.status, progress: 0, timestamp: new Date().toISOString() });
+    await sendLive({ episodeId: episode.id, status: episode.status, progress: pipelineProgress(episode.status), timestamp: new Date().toISOString() });
     if (TERMINAL.has(episode.status)) {
       finish();
       return;
@@ -188,8 +199,10 @@ export default async function episodeRoutes(app: FastifyInstance) {
     // before any "is it already done?" check — mock providers can finish a whole episode
     // faster than an SSE handshake, and Redis pub/sub never replays missed messages.
     unsubscribe = await subscribeToEpisodeProgress(episode.id, (event) => {
-      send(event);
-      if (TERMINAL.has(event.status)) finish();
+      if (TERMINAL.has(event.status)) {
+        send(event);
+        finish();
+      } else void sendLive(event);
     });
     if (closed) {
       unsubscribe();
@@ -207,9 +220,7 @@ export default async function episodeRoutes(app: FastifyInstance) {
         finish();
       } else if (current.status !== lastSentStatus) {
         lastSentStatus = current.status;
-        const stageIndex = EPISODE_PIPELINE_ORDER.indexOf(current.status);
-        const progress = stageIndex >= 0 ? Math.round((stageIndex / (EPISODE_PIPELINE_ORDER.length - 1)) * 100) : 0;
-        send({ episodeId: episode.id, status: current.status, progress, timestamp: new Date().toISOString() });
+        await sendLive({ episodeId: episode.id, status: current.status, progress: pipelineProgress(current.status), timestamp: new Date().toISOString() });
       }
     };
 

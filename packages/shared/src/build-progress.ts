@@ -45,5 +45,8 @@ export const channelBuildProgressEventSchema = z.object({
   message: z.string().optional(),
   error: z.string().optional(),
   timestamp: z.string(),
+  /** Added by the API while the build runs: when it began and when it should be done. */
+  startedAt: z.string().optional(),
+  estimatedEndAt: z.string().optional(),
 });
 export type ChannelBuildProgressEvent = z.infer<typeof channelBuildProgressEventSchema>;

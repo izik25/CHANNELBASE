@@ -12,6 +12,7 @@ import { subscribeToBuildProgress } from "../lib/pubsub.js";
 import { recordAuditLog } from "../lib/audit.js";
 import { assertCanBuildChannel } from "../services/channel-limits.js";
 import { assertSpendAllowed } from "../services/spend-guard.js";
+import { channelBuildEta } from "../services/production-eta.js";
 import { UsageRecorder, getAutopilotStatus } from "@channelbase/ai";
 import { withLLMUsage } from "@channelbase/providers";
 
@@ -208,9 +209,13 @@ export default async function channelRoutes(app: FastifyInstance) {
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let poll: ReturnType<typeof setInterval> | undefined;
     let unsubscribe: (() => void) | undefined;
+    // In-progress events also carry when the build began and when it should be done
+    // (services/production-eta.ts), for the ticking clock on the build screen.
+    let eta = await channelBuildEta(channel.id).catch(() => null);
     const send = (event: ChannelBuildProgressEvent) => {
       if (closed) return;
-      reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+      const payload = event.status === "IN_PROGRESS" && eta ? { ...event, ...eta } : event;
+      reply.raw.write(`data: ${JSON.stringify(payload)}\n\n`);
     };
     const finish = () => {
       if (closed) return;
@@ -255,6 +260,7 @@ export default async function channelRoutes(app: FastifyInstance) {
         orderBy: { createdAt: "desc" },
       });
       if (!latestJobRun) return;
+      if (!eta) eta = await channelBuildEta(channel.id).catch(() => null);
 
       if (latestJobRun.status === "COMPLETED") {
         send({

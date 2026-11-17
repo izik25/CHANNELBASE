@@ -34,6 +34,13 @@ export const he: Dictionary = {
     signOut: "התנתקות",
   },
 
+  timer: {
+    elapsed: "רץ כבר",
+    minutesLeft: "נותרו כ-{n} דק׳",
+    underMinute: "נותרה פחות מדקה",
+    longer: "לוקח קצת יותר מהרגיל — עדיין עובד",
+  },
+
   landing: {
     howItWorks: "איך זה עובד",
     pricing: "מחירים",

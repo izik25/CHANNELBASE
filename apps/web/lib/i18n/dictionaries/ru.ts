@@ -34,6 +34,13 @@ export const ru: Dictionary = {
     signOut: "Выйти",
   },
 
+  timer: {
+    elapsed: "Идёт уже",
+    minutesLeft: "Осталось около {n} мин",
+    underMinute: "Осталось меньше минуты",
+    longer: "Занимает чуть больше обычного — работа продолжается",
+  },
+
   landing: {
     howItWorks: "Как это работает",
     pricing: "Тарифы",

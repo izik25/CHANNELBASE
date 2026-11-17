@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { ProductionTimer } from "@/components/production-timer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
@@ -49,6 +50,9 @@ interface BuildState {
   progress: number;
   status: "IN_PROGRESS" | "COMPLETED" | "FAILED";
   error?: string;
+  /** From the API's stream while building, for the ticking clock. */
+  startedAt?: string;
+  estimatedEndAt?: string;
 }
 
 /** A draft channel to pick the wizard back up from (e.g. clicked from the dashboard list). */
@@ -234,7 +238,8 @@ export function ChannelWizard({
     closeStream.current?.();
     closeStream.current = openEventStream(`/channels/${id}/build-status`, (data) => {
       const event = JSON.parse(data) as BuildState;
-      setBuild(event);
+      // Not every event carries the timing; keep the last one we had.
+      setBuild((prev) => ({ ...event, startedAt: event.startedAt ?? prev?.startedAt, estimatedEndAt: event.estimatedEndAt ?? prev?.estimatedEndAt }));
       if (event.status === "COMPLETED" && event.stage === "CHANNEL_READY") {
         closeStream.current?.();
         setTimeout(() => router.push(`/channels/${id}/youtube?onboarding=1`), 900);
@@ -249,7 +254,7 @@ export function ChannelWizard({
   async function startBuild() {
     if (!channelId) return;
     setStep("build");
-    setBuild({ stage: "UNDERSTANDING_CONCEPT", label: w.stages.UNDERSTANDING_CONCEPT, progress: 3, status: "IN_PROGRESS" });
+    setBuild({ stage: "UNDERSTANDING_CONCEPT", label: w.stages.UNDERSTANDING_CONCEPT, progress: 3, status: "IN_PROGRESS", startedAt: new Date().toISOString() });
     try {
       await api.post(`/channels/${channelId}/build`);
       watchBuild(channelId);
@@ -487,6 +492,7 @@ export function ChannelWizard({
               <div className="w-full max-w-sm">
                 <Progress value={build?.progress ?? 0} />
                 <p className="mt-2 text-center text-xs text-muted-foreground">{build?.progress ?? 0}%</p>
+                {build?.status === "IN_PROGRESS" && <ProductionTimer startedAt={build.startedAt} estimatedEndAt={build.estimatedEndAt} className="mt-1" />}
               </div>
               <ul className="flex w-full max-w-sm flex-col gap-2.5">
                 {BUILD_STAGES.map((stage, i) => {

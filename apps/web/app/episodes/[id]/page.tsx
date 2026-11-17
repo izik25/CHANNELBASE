@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { ProductionTimer } from "@/components/production-timer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { isPlanRequiredError, PlansDialog } from "@/components/plans-dialog";
@@ -70,7 +71,7 @@ export default function EpisodeDetailPage() {
   const [starting, setStarting] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [paywallReason, setPaywallReason] = useState<string | null>(null);
-  const [liveProgress, setLiveProgress] = useState<{ status: string; progress: number; message?: string } | null>(null);
+  const [liveProgress, setLiveProgress] = useState<{ status: string; progress: number; message?: string; startedAt?: string; estimatedEndAt?: string } | null>(null);
 
   // Publishing is a quick one-shot action (not the multi-stage production pipeline), so
   // it just polls the episode directly rather than reusing the /progress SSE stream —
@@ -96,7 +97,13 @@ export default function EpisodeDetailPage() {
     if (["READY", "PUBLISHED", "FAILED"].includes(data.episode.status)) return;
     const close = openEventStream(`/episodes/${params.id}/progress`, (raw) => {
       const event = JSON.parse(raw);
-      setLiveProgress(event);
+      // Keep the last timing (and message) when an event arrives without them.
+      setLiveProgress((prev) => ({
+        ...event,
+        message: event.message ?? (prev?.status === event.status ? prev?.message : undefined),
+        startedAt: event.startedAt ?? prev?.startedAt,
+        estimatedEndAt: event.estimatedEndAt ?? prev?.estimatedEndAt,
+      }));
       if (["READY", "PUBLISHED", "FAILED"].includes(event.status)) {
         close();
         reload();
@@ -220,6 +227,7 @@ export default function EpisodeDetailPage() {
           <CardContent className="flex flex-col gap-2 py-5">
             <p className="text-sm font-medium">{liveProgress?.message ?? e.producing}</p>
             <Progress value={liveProgress?.progress ?? pipelineProgress} />
+            <ProductionTimer startedAt={liveProgress?.startedAt} estimatedEndAt={liveProgress?.estimatedEndAt} className="justify-start" />
           </CardContent>
         </Card>
       )}

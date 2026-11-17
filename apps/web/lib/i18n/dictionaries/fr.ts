@@ -34,6 +34,13 @@ export const fr: Dictionary = {
     signOut: "Se déconnecter",
   },
 
+  timer: {
+    elapsed: "En cours depuis",
+    minutesLeft: "Environ {n} min restantes",
+    underMinute: "Moins d'une minute restante",
+    longer: "Un peu plus long que d'habitude — toujours en cours",
+  },
+
   landing: {
     howItWorks: "Comment ça marche",
     pricing: "Tarifs",

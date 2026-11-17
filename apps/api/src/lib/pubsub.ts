@@ -46,6 +46,9 @@ export interface EpisodeProgressEvent {
   message?: string;
   error?: string;
   timestamp: string;
+  /** Added by the API's progress stream while the video is in production. */
+  startedAt?: string;
+  estimatedEndAt?: string;
 }
 
 export async function publishEpisodeProgress(event: EpisodeProgressEvent): Promise<void> {
