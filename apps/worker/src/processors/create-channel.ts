@@ -12,7 +12,7 @@ import { createLogger } from "@channelbase/logger";
 import { providerRouter } from "../lib/provider-router.js";
 import { RouterBackedLLMProvider } from "../lib/llm-adapter.js";
 import { publishBuildProgress } from "../lib/pubsub.js";
-import { markCompleted, markFailedOrRetry, markProgress, markRunning } from "../lib/job-run.js";
+import { kickAutopilot, markCompleted, markFailedOrRetry, markProgress, markRunning } from "../lib/job-run.js";
 import { generateBrandAsset, generateCharacterReferenceAssets } from "../services/asset-generation.js";
 import { createEpisodeFromPlanItem } from "../lib/plan-episodes.js";
 
@@ -218,6 +218,8 @@ export async function processCreateChannel(payload: CreateChannelPayload): Promi
     await announce(channelId, "CHANNEL_READY", "COMPLETED");
     await markCompleted(jobRunId, { channelId });
     log.info({ channelId }, "channel build completed");
+    // If YouTube is already linked, the first video can start now rather than at the next tick.
+    await kickAutopilot();
   } catch (err) {
     log.error({ err, channelId }, "channel build failed");
     const willRetry = await markFailedOrRetry(jobRunId, "CREATE_CHANNEL", payload as unknown as Record<string, unknown>, err);

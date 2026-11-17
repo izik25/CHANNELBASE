@@ -1,6 +1,6 @@
 import { Queue, Worker, type Job } from "bullmq";
 import { env } from "@channelbase/config";
-import { AUTOPILOT_TICK_MS } from "@channelbase/shared";
+import { AUTOPILOT_KICK_JOB, AUTOPILOT_TICK_MS } from "@channelbase/shared";
 import { createLogger } from "@channelbase/logger";
 import type { JobType } from "@channelbase/shared";
 import { QUEUE_NAME, connection } from "./lib/queue.js";
@@ -45,16 +45,18 @@ const handlers: Record<JobType, (payload: any) => Promise<void>> = {
 /** Not a JobType: the autopilot pass is a recurring scheduler job with no JobRun row of its own. */
 const AUTOPILOT_TICK = "AUTOPILOT_TICK";
 
-async function runAutopilotPass() {
-  if (env.AUTOPILOT_PAUSED) return;
+/** Runs one pass; false when another pass already holds the lock. */
+async function runAutopilotPass(): Promise<boolean> {
+  if (env.AUTOPILOT_PAUSED) return true;
   // Only one pass at a time, even with several worker processes or a slow pass.
   const locked = await connection.set("autopilot:tick-lock", String(process.pid), "PX", AUTOPILOT_TICK_MS - 10_000, "NX");
-  if (!locked) return;
+  if (!locked) return false;
   try {
     await runAutopilotTick();
   } finally {
     await connection.del("autopilot:tick-lock");
   }
+  return true;
 }
 
 const worker = new Worker(
@@ -62,6 +64,12 @@ const worker = new Worker(
   async (job: Job) => {
     if (job.name === AUTOPILOT_TICK) {
       await runAutopilotPass();
+      return;
+    }
+    if (job.name === AUTOPILOT_KICK_JOB) {
+      // A pass already running may have looked at the channel before it became ready, so a kick
+      // that finds the lock taken is retried (BullMQ backoff) rather than dropped.
+      if (!(await runAutopilotPass())) throw new Error("autopilot pass already running; retrying the kick");
       return;
     }
     const handler = handlers[job.name as JobType];
@@ -80,6 +88,7 @@ const worker = new Worker(
 );
 
 worker.on("failed", (job, err) => {
+  if (job?.name === AUTOPILOT_KICK_JOB) return log.info({ jobId: job.id, attempt: job.attemptsMade }, "autopilot kick deferred: a pass is already running");
   log.error({ jobId: job?.id, jobName: job?.name, err: err.message }, "job threw unhandled error (processor should have caught this internally)");
 });
 

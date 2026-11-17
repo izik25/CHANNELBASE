@@ -550,7 +550,7 @@ export const fr: Dictionary = {
     producing: "{title} est en cours de création. Elle sera publiée sur YouTube dès qu'elle sera prête.",
     producingGeneric: "Une vidéo est en cours de création.",
     waiting: "Prochaine vidéo : {when}",
-    soon: "dans quelques minutes",
+    soon: "dans un instant",
     quotaUsed: "Toutes les vidéos de cette période sont faites. Le pilote automatique reprendra au renouvellement de votre formule le {date}.",
     quota: "{used} vidéos sur {limit} utilisées cette période · renouvellement le {date}",
     heldForReview: "En attente de votre validation (signalées par le contrôle qualité). Ouvrez et publiez :",

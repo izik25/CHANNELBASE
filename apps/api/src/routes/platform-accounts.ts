@@ -4,6 +4,7 @@ import { prisma, type PlatformAccount } from "@channelbase/database";
 import { env } from "@channelbase/config";
 import { HttpError } from "../plugins/error-handler.js";
 import { recordAuditLog } from "../lib/audit.js";
+import { kickAutopilot } from "../lib/queue.js";
 import { OAUTH_STATE_TTL_SECONDS, oauthCookieAttrs, readCookie, signState, verifyState } from "../lib/oauth-state.js";
 import { getOwnedChannelOrThrow } from "../services/channel-service.js";
 import {
@@ -102,6 +103,8 @@ export default async function platformAccountRoutes(app: FastifyInstance) {
     try {
       const account = await connectYouTubeAccount({ code, userId: payload.u, channelId: channel.id });
       await recordAuditLog({ userId: payload.u, action: "platform_account.connect", entityType: "PlatformAccount", entityId: account.id, metadata: { pending: isPending(account) } });
+      // Somewhere to publish now exists: autopilot can start the first video right away.
+      if (!isPending(account)) await kickAutopilot();
       return back(isPending(account) ? "create=1" : "connected=1");
     } catch (err) {
       request.log.error({ err }, "youtube connect failed");
@@ -131,6 +134,7 @@ export default async function platformAccountRoutes(app: FastifyInstance) {
     }
     const { account, ytChannel } = resolved;
     const linkedNow = wasPending && !isPending(account);
+    if (linkedNow) await kickAutopilot();
     const setup = ytChannel && (apply || linkedNow) ? await applyChannelBranding(account, ytChannel) : [];
     return { account: publicAccount(account), ytTitle: ytChannel?.snippet?.title ?? null, setup };
   });

@@ -9,6 +9,7 @@ import { getOwnedChannelOrThrow, deriveWorkingTitle } from "../services/channel-
 import { generateLogoDraft, logoDraftsLeft, saveUploadedLogo, suggestChannelNames } from "../services/channel-onboarding.js";
 import { createAndEnqueueJobRun } from "../services/job-service.js";
 import { subscribeToBuildProgress } from "../lib/pubsub.js";
+import { kickAutopilot } from "../lib/queue.js";
 import { recordAuditLog } from "../lib/audit.js";
 import { assertCanBuildChannel } from "../services/channel-limits.js";
 import { assertSpendAllowed } from "../services/spend-guard.js";
@@ -382,6 +383,7 @@ export default async function channelRoutes(app: FastifyInstance) {
     });
     if (body.approvalMode && body.approvalMode !== channel.approvalMode) {
       await recordAuditLog({ userId: request.user!.id, action: `channel.approval_mode.${body.approvalMode.toLowerCase()}`, entityType: "Channel", entityId: channel.id });
+      if (body.approvalMode === "AUTOPILOT") await kickAutopilot();
     }
     return reply.send({ channel: updated });
   });

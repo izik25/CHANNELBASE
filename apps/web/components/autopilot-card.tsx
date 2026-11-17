@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/i18n/provider";
 
 const REFRESH_MS = 60_000;
+const DUE_REFRESH_MS = 5_000;
 
 /** What autopilot is doing for the channel, plus anything that's waiting for the creator. */
 export function AutopilotCard({ channelId }: { channelId: string }) {
@@ -18,11 +19,13 @@ export function AutopilotCard({ channelId }: { channelId: string }) {
   const a = t.autopilot;
   const { data, loading, reload } = useApiData<{ autopilot: AutopilotStatus }>(`/channels/${channelId}/autopilot`);
 
+  // A video that's due starts within seconds now, so check often until it shows up as producing.
+  const due = data?.autopilot.state === "WAITING" && (!data.autopilot.nextVideoAt || new Date(data.autopilot.nextVideoAt).getTime() <= Date.now());
   useEffect(() => {
-    const timer = setInterval(reload, REFRESH_MS);
+    const timer = setInterval(reload, due ? DUE_REFRESH_MS : REFRESH_MS);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelId]);
+  }, [channelId, due]);
 
   if (loading && !data) return <Skeleton className="h-28" />;
   if (!data) return null;

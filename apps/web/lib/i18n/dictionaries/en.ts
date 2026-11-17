@@ -553,7 +553,7 @@ export const en = {
     producing: "Making {title} now. It goes live on YouTube as soon as it's ready.",
     producingGeneric: "A video is being made now.",
     waiting: "Next video starts: {when}",
-    soon: "within a few minutes",
+    soon: "any moment now",
     quotaUsed: "All of this period's videos are done. Autopilot continues when your plan renews on {date}.",
     quota: "{used} of {limit} videos used this period · renews {date}",
     heldForReview: "Waiting for your review (flagged by the quality check). Open and publish:",

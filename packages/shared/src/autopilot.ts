@@ -8,6 +8,13 @@
 /** How often the worker's autopilot scheduler runs. */
 export const AUTOPILOT_TICK_MS = 5 * 60 * 1000;
 
+/**
+ * Queue job name for an extra autopilot pass right now, sent the moment a channel becomes able to
+ * produce (YouTube linked, build finished, plan bought, autopilot switched on) so the first video
+ * doesn't wait for the next scheduled tick.
+ */
+export const AUTOPILOT_KICK_JOB = "AUTOPILOT_KICK";
+
 /** A production failure is retried automatically this many times before it waits for the creator. */
 export const AUTOPILOT_MAX_RETRIES = 2;
 

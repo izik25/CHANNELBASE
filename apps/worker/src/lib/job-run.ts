@@ -1,11 +1,18 @@
 import { Prisma, prisma } from "@channelbase/database";
-import type { JobType } from "@channelbase/shared";
+import { AUTOPILOT_KICK_JOB, type JobType } from "@channelbase/shared";
 import { createLogger } from "@channelbase/logger";
 import { Queue } from "bullmq";
 import { QUEUE_NAME, connection } from "./queue.js";
 
 const log = createLogger("worker:job-run");
 const queue = new Queue(QUEUE_NAME, { connection });
+
+/** An autopilot pass now rather than at the next tick (see AUTOPILOT_KICK_JOB). Never throws. */
+export async function kickAutopilot(): Promise<void> {
+  await queue
+    .add(AUTOPILOT_KICK_JOB, {}, { jobId: `autopilot-kick-${Math.floor(Date.now() / 5000)}`, attempts: 8, backoff: { type: "fixed", delay: 15_000 }, removeOnComplete: true, removeOnFail: 50 })
+    .catch((err) => log.warn({ err }, "failed to queue an autopilot kick"));
+}
 
 export async function markRunning(jobRunId: string, stage?: string): Promise<void> {
   await prisma.jobRun.update({

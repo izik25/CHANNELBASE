@@ -4,6 +4,7 @@ import { createLogger } from "@channelbase/logger";
 import type { BillingProvider, BillingWebhookEvent } from "@channelbase/providers";
 import { activePromotion, discountedPrice, PROMOTION_PAYMENT_GRACE_MS } from "@channelbase/shared";
 import { HttpError } from "../plugins/error-handler.js";
+import { kickAutopilot } from "../lib/queue.js";
 
 const log = createLogger("api:subscriptions");
 
@@ -138,6 +139,8 @@ export async function applySuccessfulPayment(provider: BillingProvider, event: P
 
   await new CreditService().grant(userId, plan.creditsPerMonth, "SUBSCRIPTION_GRANT", `${plan.name} plan`);
   log.info({ userId, planId: plan.id, externalPaymentId: event.externalPaymentId, renewal: Boolean(subscription) }, "payment applied");
+  // A new plan (or a renewed period) means videos are available again; don't wait for the next tick.
+  await kickAutopilot();
 }
 
 function paymentData(provider: BillingProvider, event: PaymentSucceededEvent, userId: string, subscriptionId: string) {
