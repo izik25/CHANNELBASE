@@ -91,6 +91,8 @@ export function I18nProvider({
             return t.errors.paymentsSoon;
           case "CHANNEL_LIMIT_REACHED":
             return t.errors.channelLimitReached;
+          case "PRODUCTION_PAUSED":
+            return t.errors.productionPaused;
           case "RESET_LINK_INVALID":
             return t.auth.resetInvalid;
           case "EMAIL_UNAVAILABLE":

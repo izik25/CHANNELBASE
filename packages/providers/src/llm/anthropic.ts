@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { ZodType } from "zod";
 import { createLogger } from "@channelbase/logger";
 import { describeSchema } from "../util/describe-schema.js";
+import { reportLLMUsage } from "../usage-scope.js";
 import type { AnalyzeParams, GenerateStructuredParams, GenerateTextParams, LLMProvider } from "../interfaces.js";
 
 const log = createLogger("provider:llm:anthropic");
@@ -28,6 +29,10 @@ export class AnthropicLLMProvider implements LLMProvider {
     this.client = new Anthropic({ apiKey });
   }
 
+  private report(response: Anthropic.Message): void {
+    reportLLMUsage({ provider: this.name, model: this.model, inputTokens: response.usage?.input_tokens ?? 0, outputTokens: response.usage?.output_tokens ?? 0 });
+  }
+
   async generateText({ systemPrompt, prompt, maxTokens = 2048, temperature = 0.7 }: GenerateTextParams): Promise<string> {
     const response = await this.client.messages.create({
       model: this.model,
@@ -36,6 +41,7 @@ export class AnthropicLLMProvider implements LLMProvider {
       system: systemPrompt,
       messages: [{ role: "user", content: prompt }],
     });
+    this.report(response);
     return extractText(response);
   }
 
@@ -67,6 +73,7 @@ export class AnthropicLLMProvider implements LLMProvider {
           },
         ],
       });
+      this.report(response);
       const text = extractText(response);
       try {
         const parsed = JSON.parse(stripCodeFences(text));

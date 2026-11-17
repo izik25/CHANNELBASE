@@ -15,9 +15,10 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "@channelbase/shared": "workspace:*",
+    "@channelbase/config": "workspace:*",
     "@channelbase/database": "workspace:*",
-    "@channelbase/logger": "workspace:*"
+    "@channelbase/logger": "workspace:*",
+    "@channelbase/shared": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.7.2",

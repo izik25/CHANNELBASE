@@ -513,8 +513,6 @@ export const en = {
     general: "General",
     generalDesc: "Language and localization for this channel.",
     language: "Language",
-    spendLimit: "Monthly spend limit (USD)",
-    noLimit: "No limit",
     saveChanges: "Save changes",
     autopilotOn: "Autopilot is on",
     autopilotOff: "Switched to manual",
@@ -550,6 +548,7 @@ export const en = {
     heldForReview: "Waiting for your review (flagged by the quality check). Open and publish:",
     publishFailed: "Upload to YouTube failed. Open and click Publish to try again:",
     productionFailed: "Couldn't be made, even after automatic retries. Open to retry:",
+    onHold: "Video production is paused for a short while and resumes by itself. Nothing you need to do.",
   },
 
   assets: {
@@ -622,6 +621,7 @@ export const en = {
     choosePlanToProduce: "Choose a plan to start producing videos.",
     paymentsSoon: "Payments are opening soon — plans can't be purchased just yet.",
     channelLimitReached: "You've reached the number of channels your plan includes.",
+    productionPaused: "Video production is paused for a short while. Please try again later.",
   },
 };
 

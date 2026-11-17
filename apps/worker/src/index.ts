@@ -19,6 +19,8 @@ import { processGenerateThumbnail } from "./processors/generate-thumbnail.js";
 import { processGenerateMetadata } from "./processors/generate-metadata.js";
 import { processPublishVideo } from "./processors/publish-video.js";
 import { runAutopilotTick } from "./autopilot/scheduler.js";
+import { withLLMUsage } from "@channelbase/providers";
+import { recordJobLLMUsage } from "./lib/llm-usage.js";
 
 const log = createLogger("worker");
 
@@ -68,7 +70,11 @@ const worker = new Worker(
       return;
     }
     log.info({ jobName: job.name, jobId: job.id }, "processing job");
-    await handler(job.data);
+    // Every LLM call the job makes is recorded against the channel's owner (the spend guard counts it).
+    await withLLMUsage(
+      () => handler(job.data),
+      (usage) => recordJobLLMUsage(job.name, job.data, usage).catch((err) => log.error({ err, jobName: job.name }, "failed to record LLM usage")),
+    );
   },
   { connection, concurrency: 4 },
 );

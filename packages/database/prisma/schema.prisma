@@ -212,7 +212,6 @@ model Channel {
   language     String        @default("en")
   countryTarget String?
   primaryPlatform Platform   @default(YOUTUBE)
-  monthlySpendLimitUsd Decimal? @db.Decimal(10, 2)
   avatarAssetId String?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
@@ -911,4 +910,11 @@ model AuditLog {
   @@index([userId])
   @@index([entityType, entityId])
   @@index([createdAt])
+}
+
+/// Platform-wide settings the admin edits in the admin panel (e.g. "spend-guard"), one JSON value per key.
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
 }

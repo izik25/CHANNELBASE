@@ -559,8 +559,6 @@ export const ar: Dictionary = {
     general: "عام",
     generalDesc: "اللغة والتوطين لهذه القناة.",
     language: "اللغة",
-    spendLimit: "حدّ الإنفاق الشهري (بالدولار)",
-    noLimit: "بلا حدّ",
     saveChanges: "حفظ التغييرات",
     autopilotOn: "الطيار الآلي يعمل",
     autopilotOff: "تم التحويل إلى الوضع اليدوي",
@@ -596,6 +594,7 @@ export const ar: Dictionary = {
     heldForReview: "بانتظار مراجعتك (أشار إليها فحص الجودة). افتحها وانشرها:",
     publishFailed: "فشل الرفع إلى YouTube. افتحها وانقر نشر للمحاولة مجددًا:",
     productionFailed: "تعذّر صنعها حتى بعد المحاولات التلقائية. افتحها لإعادة المحاولة:",
+    onHold: "إنتاج الفيديوهات متوقف مؤقتًا لفترة قصيرة وسيُستأنف تلقائيًا. لا حاجة لأي إجراء منك.",
   },
 
   assets: {
@@ -667,5 +666,6 @@ export const ar: Dictionary = {
     choosePlanToProduce: "اختر باقة لبدء إنتاج الفيديوهات.",
     paymentsSoon: "سيُفتح الدفع قريبًا — لا يمكن شراء الباقات بعد.",
     channelLimitReached: "وصلت إلى عدد القنوات الذي تشمله باقتك.",
+    productionPaused: "إنتاج الفيديوهات متوقف مؤقتًا لفترة قصيرة. حاول مرة أخرى لاحقًا.",
   },
 };

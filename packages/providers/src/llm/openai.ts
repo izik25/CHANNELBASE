@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import type { ZodType } from "zod";
 import { createLogger } from "@channelbase/logger";
 import { describeSchema } from "../util/describe-schema.js";
+import { reportLLMUsage } from "../usage-scope.js";
 import type { AnalyzeParams, GenerateStructuredParams, GenerateTextParams, LLMProvider } from "../interfaces.js";
 
 const log = createLogger("provider:llm:openai");
@@ -46,6 +47,7 @@ export class OpenAILLMProvider implements LLMProvider {
       ...(params.json ? { response_format: { type: "json_object" as const } } : {}),
     });
 
+    reportLLMUsage({ provider: this.name, model: this.model, inputTokens: response.usage?.prompt_tokens ?? 0, outputTokens: response.usage?.completion_tokens ?? 0 });
     const choice = response.choices[0];
     const text = choice?.message?.content ?? "";
     if (choice?.finish_reason === "length") log.warn({ model: this.model }, "OpenAI response was cut off at the token limit");

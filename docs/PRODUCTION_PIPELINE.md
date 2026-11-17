@@ -76,6 +76,28 @@ state the channel page shows (next video, what's in production, what waits for t
 The integration test `apps/worker/src/autopilot/__tests__/scheduler.integration.test.ts` runs the
 scheduler against a real, disposable Postgres schema (see its header for how).
 
+## Spend safety cap (admin)
+
+The admin panel's "Safety cap" tab sets two optional monthly caps on estimated provider spend
+(calendar month, UTC): a total for the whole platform and one per account
+(`packages/ai/src/spend-guard.ts`, stored in `PlatformSetting["spend-guard"]`). Spend is computed
+from the units every provider call recorded in `UsageEvent` (tokens, images, seconds of video,
+voice and music) times the admin's unit prices, so correcting a price after reading the real
+OpenAI/Replicate bills corrects the month's numbers at once.
+
+LLM tokens are captured with an AsyncLocalStorage scope (`packages/providers/src/usage-scope.ts`):
+the OpenAI/Anthropic providers report each completion's usage, the worker wraps every job in
+`withLLMUsage` and records one `llm:<JOB_TYPE>` UsageEvent per model against the channel's owner
+(`apps/worker/src/lib/llm-usage.ts`); the API does the same for name suggestions.
+
+When a cap is reached, nothing new that costs money starts: autopilot starts and retries, the
+Start/Retry button, channel builds and logo drafts (`503 PRODUCTION_PAUSED`; customers only see
+"paused for a short while", and an autopilot channel shows ON_HOLD). Work already in production
+finishes. An admin's own clicks are never blocked; autopilot is, for everyone. The first trip of
+each cap in a month writes an AuditLog entry (`spend_guard.total_cap` / `spend_guard.user_cap`),
+shows a banner in the admin panel and emails the alert address (or every admin) when
+`RESEND_API_KEY` is set.
+
 ## A failed scene doesn't restart the episode
 
 Each scene's image/voice/video generation is a separate `Asset` row keyed by

@@ -62,6 +62,9 @@ export function AutopilotCard({ channelId }: { channelId: string }) {
     case "QUOTA_USED":
       line = f(a.quotaUsed, { date: s.nextVideoAt ? formatDate(s.nextVideoAt) : "" });
       break;
+    case "ON_HOLD":
+      line = a.onHold;
+      break;
   }
 
   const attention: { label: string; items: AutopilotEpisodeRef[] }[] = [

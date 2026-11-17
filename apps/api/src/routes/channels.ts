@@ -11,7 +11,9 @@ import { createAndEnqueueJobRun } from "../services/job-service.js";
 import { subscribeToBuildProgress } from "../lib/pubsub.js";
 import { recordAuditLog } from "../lib/audit.js";
 import { assertCanBuildChannel } from "../services/channel-limits.js";
-import { getAutopilotStatus } from "@channelbase/ai";
+import { assertSpendAllowed } from "../services/spend-guard.js";
+import { UsageRecorder, getAutopilotStatus } from "@channelbase/ai";
+import { withLLMUsage } from "@channelbase/providers";
 
 const promptSchema = z.string().trim().min(10, "Describe your channel in a bit more detail.").max(2000);
 const channelNameSchema = z.string().trim().min(2, "Give your channel a name.").max(40, "Keep the name under 40 characters.");
@@ -38,7 +40,6 @@ const settingsSchema = z.object({
   language: z.string().min(2).optional(),
   countryTarget: z.string().optional(),
   approvalMode: z.enum(["MANUAL", "AUTOPILOT"]).optional(),
-  monthlySpendLimitUsd: z.number().positive().nullable().optional(),
 });
 
 const createEpisodeSchema = z.object({
@@ -47,6 +48,8 @@ const createEpisodeSchema = z.object({
   targetDurationSeconds: z.number().int().positive().max(60),
   seriesId: z.string().optional(),
 });
+
+const usageRecorder = new UsageRecorder();
 
 export default async function channelRoutes(app: FastifyInstance) {
   app.addHook("onRequest", app.authenticate);
@@ -65,7 +68,16 @@ export default async function channelRoutes(app: FastifyInstance) {
   /** Name ideas for the new-channel wizard; nothing is saved until the user picks one. */
   app.post("/channels/name-suggestions", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request) => {
     const { prompt, exclude } = nameSuggestionsBodySchema.parse(request.body);
-    return { suggestions: await suggestChannelNames(prompt, exclude) };
+    const userId = request.user!.id;
+    const suggestions = await withLLMUsage(
+      () => suggestChannelNames(prompt, exclude),
+      async (usage) => {
+        for (const u of usage) {
+          await usageRecorder.record({ userId, provider: u.provider, providerModel: u.model, operation: "llm:name-suggestions", inputTokens: u.inputTokens, outputTokens: u.outputTokens });
+        }
+      },
+    );
+    return { suggestions };
   });
 
   app.post("/channels", async (request, reply) => {
@@ -107,6 +119,7 @@ export default async function channelRoutes(app: FastifyInstance) {
   app.post("/channels/:id/logo/generate", { config: { rateLimit: { max: 6, timeWindow: "1 minute" } } }, async (request) => {
     const { id } = request.params as { id: string };
     const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
+    await assertSpendAllowed(request.user!);
     return generateLogoDraft(channel);
   });
 
@@ -142,6 +155,7 @@ export default async function channelRoutes(app: FastifyInstance) {
     const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
     if (!channel.draftPrompt) throw new HttpError(400, "This channel has no pending prompt to build from.");
     if (channel.status === "ACTIVE") throw new HttpError(409, "This channel is already built.");
+    await assertSpendAllowed(request.user!);
     await assertCanBuildChannel(request.user!, channel.id, request.ip);
     if (channel.status === "BUILDING") {
       // A channel left in BUILDING by a failed run (or a crash before it was queued) may be retried.
@@ -358,7 +372,6 @@ export default async function channelRoutes(app: FastifyInstance) {
         language: body.language,
         countryTarget: body.countryTarget,
         approvalMode: body.approvalMode,
-        monthlySpendLimitUsd: body.monthlySpendLimitUsd,
       },
     });
     if (body.approvalMode && body.approvalMode !== channel.approvalMode) {

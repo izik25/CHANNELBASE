@@ -510,8 +510,6 @@ export const fr: Dictionary = {
     general: "Général",
     generalDesc: "Langue et localisation de cette chaîne.",
     language: "Langue",
-    spendLimit: "Plafond de dépenses mensuel (USD)",
-    noLimit: "Aucun plafond",
     saveChanges: "Enregistrer les modifications",
     autopilotOn: "Le pilote automatique est activé",
     autopilotOff: "Passé en mode manuel",
@@ -547,6 +545,7 @@ export const fr: Dictionary = {
     heldForReview: "En attente de votre validation (signalées par le contrôle qualité). Ouvrez et publiez :",
     publishFailed: "L'envoi sur YouTube a échoué. Ouvrez et cliquez sur Publier pour réessayer :",
     productionFailed: "Impossible à créer, même après les nouvelles tentatives automatiques. Ouvrez pour réessayer :",
+    onHold: "La création de vidéos est en pause pour un court moment et reprendra d'elle-même. Vous n'avez rien à faire.",
   },
 
   assets: {
@@ -618,5 +617,6 @@ export const fr: Dictionary = {
     choosePlanToProduce: "Choisissez une formule pour commencer à produire des vidéos.",
     paymentsSoon: "Les paiements ouvrent bientôt — les formules ne peuvent pas encore être achetées.",
     channelLimitReached: "Vous avez atteint le nombre de chaînes inclus dans votre formule.",
+    productionPaused: "La création de vidéos est en pause pour un court moment. Réessayez plus tard.",
   },
 };

@@ -28,14 +28,16 @@ const enabled = Boolean(DB_URL) && process.env.DATABASE_URL === DB_URL;
 describe.skipIf(!enabled)("autopilot scheduler (integration)", async () => {
   const { prisma } = await import("@channelbase/database");
   const { runAutopilotTick } = await import("../scheduler.js");
-  const { getAutopilotStatus } = await import("@channelbase/ai");
+  const { getAutopilotStatus, saveSpendGuardConfig, getSpendGuardConfig, getMonthSpend, DEFAULT_SPEND_GUARD_CONFIG } = await import("@channelbase/ai");
+  const { withLLMUsage, reportLLMUsage } = await import("@channelbase/providers");
+  const { recordJobLLMUsage } = await import("../../lib/llm-usage.js");
 
   const DAY = 24 * 60 * 60 * 1000;
   const now = new Date();
 
   async function wipe() {
     await prisma.$executeRawUnsafe(
-      `TRUNCATE "JobRun", "QualityReview", "PublishedContent", "Scene", "Episode", "ContentPlanItem", "ContentPlan", "PlatformAccount", "Subscription", "Plan", "Channel", "User" CASCADE`,
+      `TRUNCATE "JobRun", "QualityReview", "PublishedContent", "Scene", "Episode", "ContentPlanItem", "ContentPlan", "PlatformAccount", "Subscription", "Plan", "Channel", "UsageEvent", "AuditLog", "PlatformSetting", "CreditTransaction", "CreditWallet", "User" CASCADE`,
     );
   }
 
@@ -210,5 +212,76 @@ describe.skipIf(!enabled)("autopilot scheduler (integration)", async () => {
     await runAutopilotTick(now);
     expect(jobs("GENERATE_SCRIPT")).toHaveLength(1);
     expect((await getAutopilotStatus(channel.id)).quota?.limit).toBe(4);
+  });
+
+  describe("spend guard", () => {
+    const prices = { ...DEFAULT_SPEND_GUARD_CONFIG.prices, videoPerSecond: 0.1, imagePerGeneration: 0.2, llmPer1kInputTokens: 0.001, llmPer1kOutputTokens: 0.01 };
+
+    async function spend(userId: string, videoSeconds: number) {
+      await prisma.usageEvent.create({ data: { userId, provider: "replicate", operation: "generateVideo", generatedVideoSeconds: videoSeconds } });
+    }
+
+    it("prices recorded units with the admin's current prices", async () => {
+      const { user } = await setup();
+      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, prices });
+      await spend(user.id, 100); // 100 s × $0.10
+      await prisma.usageEvent.create({ data: { userId: user.id, provider: "openai", operation: "generateImage", generatedImages: 5 } }); // 5 × $0.20
+      const { totalUsd, byUser } = await getMonthSpend((await getSpendGuardConfig()).prices);
+      expect(totalUsd).toBeCloseTo(11);
+      expect(byUser.get(user.id)).toBeCloseTo(11);
+    });
+
+    it("stops autopilot at the per-account cap, alerts once, and shows the channel as on hold", async () => {
+      const { user, channel } = await setup({ plan: 4, youtube: true });
+      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, perUserMonthlyCapUsd: 5, prices });
+      await spend(user.id, 60); // $6 ≥ $5
+
+      await runAutopilotTick(now);
+      await runAutopilotTick(now);
+      expect(jobs("GENERATE_SCRIPT")).toHaveLength(0);
+      expect(await prisma.auditLog.count({ where: { action: "spend_guard.user_cap", entityId: user.id } })).toBe(1);
+      expect((await getAutopilotStatus(channel.id)).state).toBe("ON_HOLD");
+
+      // Raising the cap lets it continue on the next pass.
+      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, perUserMonthlyCapUsd: 50, prices });
+      await runAutopilotTick(now);
+      expect(jobs("GENERATE_SCRIPT")).toHaveLength(1);
+    });
+
+    it("the total cap stops every account, including ones that spent nothing", async () => {
+      const big = await setup();
+      const { channel } = await setup({ plan: 4, youtube: true });
+      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, totalMonthlyCapUsd: 10, prices });
+      await spend(big.user.id, 200); // $20 ≥ $10
+      await runAutopilotTick(now);
+      expect(jobs("GENERATE_SCRIPT")).toHaveLength(0);
+      expect((await getAutopilotStatus(channel.id)).state).toBe("ON_HOLD");
+    });
+
+    it("doesn't retry failed productions while the cap is reached", async () => {
+      const { user, channel } = await setup({ plan: 4, youtube: true, ideas: 0 });
+      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, perUserMonthlyCapUsd: 1, prices });
+      await spend(user.id, 60);
+      const episode = await prisma.episode.create({ data: { channelId: channel.id, title: "Fails", targetDurationSeconds: 45, status: "FAILED", productionStartedAt: now } });
+      await prisma.episode.update({ where: { id: episode.id }, data: { updatedAt: new Date(Date.now() - 20 * 60_000) } });
+      await runAutopilotTick(new Date());
+      expect(queued).toHaveLength(0);
+    });
+
+    it("records every LLM call a job makes against the channel's owner", async () => {
+      const { user, channel } = await setup();
+      await withLLMUsage(
+        async () => {
+          reportLLMUsage({ provider: "openai", model: "gpt-5.5", inputTokens: 1000, outputTokens: 200 });
+          await Promise.all([1, 2].map(async () => reportLLMUsage({ provider: "openai", model: "gpt-5.5", inputTokens: 500, outputTokens: 100 })));
+        },
+        (usage) => recordJobLLMUsage("GENERATE_SCRIPT", { channelId: channel.id }, usage),
+      );
+      const events = await prisma.usageEvent.findMany({ where: { userId: user.id } });
+      expect(events).toHaveLength(1);
+      expect(events[0]!.operation).toBe("llm:GENERATE_SCRIPT");
+      expect(events[0]!.inputTokens).toBe(2000);
+      expect(events[0]!.outputTokens).toBe(400);
+    });
   });
 });

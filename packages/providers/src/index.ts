@@ -1,5 +1,6 @@
 export * from "./interfaces.js";
 export * from "./errors.js";
+export * from "./usage-scope.js";
 
 export * from "./llm/mock.js";
 export * from "./llm/anthropic.js";

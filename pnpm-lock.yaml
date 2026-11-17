@@ -227,6 +227,9 @@ importers:
 
   packages/ai:
     dependencies:
+      '@channelbase/config':
+        specifier: workspace:*
+        version: link:../config
       '@channelbase/database':
         specifier: workspace:*
         version: link:../database

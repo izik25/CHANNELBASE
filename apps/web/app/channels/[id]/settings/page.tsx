@@ -18,7 +18,6 @@ interface ChannelDetail {
     language: string;
     countryTarget: string | null;
     approvalMode: "MANUAL" | "AUTOPILOT";
-    monthlySpendLimitUsd: string | null;
   };
 }
 
@@ -29,24 +28,19 @@ export default function SettingsPage() {
   const st = i18n.t.settings;
   const { data, loading, reload } = useApiData<ChannelDetail>(`/channels/${params.id}`);
   const [language, setLanguage] = useState("en");
-  const [spendLimit, setSpendLimit] = useState("");
   const [saving, setSaving] = useState(false);
   const [switching, setSwitching] = useState(false);
 
   useEffect(() => {
     if (data?.channel) {
       setLanguage(data.channel.language);
-      setSpendLimit(data.channel.monthlySpendLimitUsd ?? "");
     }
   }, [data]);
 
   async function save() {
     setSaving(true);
     try {
-      await api.patch(`/channels/${params.id}/settings`, {
-        language,
-        monthlySpendLimitUsd: spendLimit ? Number(spendLimit) : null,
-      });
+      await api.patch(`/channels/${params.id}/settings`, { language });
       toast({ title: st.saved, variant: "success" });
       reload();
     } catch (err) {
@@ -83,10 +77,6 @@ export default function SettingsPage() {
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="language">{st.language}</Label>
             <Input id="language" value={language} onChange={(e) => setLanguage(e.target.value)} className="max-w-40" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="spend">{st.spendLimit}</Label>
-            <Input id="spend" type="number" min={0} value={spendLimit} onChange={(e) => setSpendLimit(e.target.value)} placeholder={st.noLimit} className="max-w-40" />
           </div>
           <Button onClick={save} loading={saving} className="self-start">
             {st.saveChanges}

@@ -504,8 +504,6 @@ export const he: Dictionary = {
     general: "כללי",
     generalDesc: "שפה ולוקליזציה לערוץ הזה.",
     language: "שפה",
-    spendLimit: "תקרת הוצאה חודשית (USD)",
-    noLimit: "ללא הגבלה",
     saveChanges: "שמירת השינויים",
     autopilotOn: "הטייס האוטומטי פועל",
     autopilotOff: "עברתם למצב ידני",
@@ -541,6 +539,7 @@ export const he: Dictionary = {
     heldForReview: "מחכים לבדיקה שלכם (בדיקת האיכות סימנה אותם). פתחו ופרסמו:",
     publishFailed: "ההעלאה ליוטיוב נכשלה. פתחו ולחצו על פרסום כדי לנסות שוב:",
     productionFailed: "לא הצלחנו להפיק, גם אחרי ניסיונות חוזרים אוטומטיים. פתחו כדי לנסות שוב:",
+    onHold: "הפקת הסרטונים מושהית לזמן קצר ותתחדש מעצמה. אין צורך לעשות דבר.",
   },
 
   assets: {
@@ -612,5 +611,6 @@ export const he: Dictionary = {
     choosePlanToProduce: "בחרו מסלול כדי להתחיל להפיק סרטונים.",
     paymentsSoon: "התשלומים ייפתחו בקרוב — עדיין אי אפשר לרכוש מסלולים.",
     channelLimitReached: "הגעתם למספר הערוצים שהמסלול שלכם כולל.",
+    productionPaused: "הפקת הסרטונים מושהית לזמן קצר. נסו שוב מאוחר יותר.",
   },
 };

@@ -1,13 +1,31 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "@channelbase/database";
-import { CostCalculator } from "@channelbase/ai";
+import { CostCalculator, getMonthSpend, getSpendGuardConfig, getTrippedCaps, saveSpendGuardConfig } from "@channelbase/ai";
+import { recordAuditLog } from "../lib/audit.js";
+import { emailConfigured } from "../lib/mailer.js";
 import { enqueueJob } from "../lib/queue.js";
 import { HttpError } from "../plugins/error-handler.js";
 
 const updateProviderConfigSchema = z.object({
   enabled: z.boolean().optional(),
   priority: z.number().int().optional(),
+});
+
+const price = z.number().min(0).max(1000);
+const capSchema = z.number().positive().max(1_000_000).nullable();
+const spendGuardSchema = z.object({
+  totalMonthlyCapUsd: capSchema,
+  perUserMonthlyCapUsd: capSchema,
+  alertEmail: z.string().trim().email().nullable().or(z.literal("").transform(() => null)),
+  prices: z.object({
+    llmPer1kInputTokens: price,
+    llmPer1kOutputTokens: price,
+    imagePerGeneration: price,
+    videoPerSecond: price,
+    voicePerSecond: price,
+    musicPerSecond: price,
+  }),
 });
 
 export default async function adminRoutes(app: FastifyInstance) {
@@ -170,5 +188,37 @@ export default async function adminRoutes(app: FastifyInstance) {
   app.get("/admin/subscriptions", async () => {
     const subscriptions = await prisma.subscription.findMany({ include: { user: { select: { email: true } }, plan: true }, orderBy: { createdAt: "desc" }, take: 200 });
     return { subscriptions };
+  });
+
+  /** The monthly spend safety cap: settings, this month's estimated spend, and which caps tripped. */
+  app.get("/admin/spend-guard", async () => {
+    const config = await getSpendGuardConfig();
+    const [{ totalUsd, byUser }, tripped] = await Promise.all([getMonthSpend(config.prices), getTrippedCaps()]);
+    const top = [...byUser.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20);
+    const users = await prisma.user.findMany({ where: { id: { in: top.map(([id]) => id) } }, select: { id: true, email: true, role: true } });
+    const userById = new Map(users.map((u) => [u.id, u]));
+    return {
+      config,
+      emailConfigured: emailConfigured(),
+      month: {
+        totalUsd,
+        users: top.map(([id, spentUsd]) => ({
+          userId: id,
+          email: userById.get(id)?.email ?? null,
+          role: userById.get(id)?.role ?? null,
+          spentUsd,
+          blocked: config.perUserMonthlyCapUsd !== null && spentUsd >= config.perUserMonthlyCapUsd,
+        })),
+      },
+      totalBlocked: config.totalMonthlyCapUsd !== null && totalUsd >= config.totalMonthlyCapUsd,
+      tripped: tripped.map((t) => ({ scope: t.action === "spend_guard.total_cap" ? "TOTAL" : "USER", userId: t.action === "spend_guard.user_cap" ? t.entityId : null, at: t.createdAt })),
+    };
+  });
+
+  app.patch("/admin/spend-guard", async (request) => {
+    const config = spendGuardSchema.parse(request.body);
+    await saveSpendGuardConfig(config);
+    await recordAuditLog({ userId: request.user!.id, action: "spend_guard.update", entityType: "Platform", entityId: "platform", metadata: config });
+    return { config };
   });
 }

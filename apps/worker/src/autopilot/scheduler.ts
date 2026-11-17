@@ -6,6 +6,7 @@ import {
   autopilotRetryCount,
   claimVideoForEpisode,
   countVideosSince,
+  enforceSpendGuard,
   findPublishableYouTubeAccount,
   getAutopilotAllowance,
   getCurrentSubscription,
@@ -33,6 +34,7 @@ type AutopilotChannel = Prisma.ChannelGetPayload<{ include: { user: { select: { 
  *   3. publishes finished videos that pass the quality gate to the connected YouTube channel,
  *   4. starts the next video when the plan's pace allows it (one per account per pass), and
  *   5. plans the next month of ideas when the content calendar runs out.
+ * Nothing new starts or is retried while the admin's monthly spend cap is reached.
  * Every queued job carries an idempotency key, so two overlapping passes can't double-start,
  * double-retry or double-publish anything.
  */
@@ -99,6 +101,9 @@ async function retryFailedEpisodes(channel: AutopilotChannel, now: Date) {
     },
     select: { id: true },
   });
+  if (failed.length === 0) return;
+  // A retry pays for the failed stages again, so it waits while the spend cap is reached.
+  if ((await enforceSpendGuard(channel.userId, now)).blocked) return;
   for (const { id } of failed) {
     const attempt = await autopilotRetryCount(id);
     if (attempt >= AUTOPILOT_MAX_RETRIES) continue;
@@ -153,6 +158,8 @@ async function startNextVideo(channels: AutopilotChannel[], now: Date) {
   if (!allowance) return;
   const used = await countVideosSince(user.id, allowance.periodStart);
   if (used >= autopilotVideosDue(allowance, now)) return;
+  // The admin's monthly spend cap stops new videos (it also emails the admins the first time).
+  if ((await enforceSpendGuard(user.id, now)).blocked) return;
 
   const candidates: { channel: AutopilotChannel; lastStartedAt: number }[] = [];
   for (const channel of channels) {

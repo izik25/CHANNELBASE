@@ -8,6 +8,7 @@ import {
   type EpisodeStatus,
 } from "@channelbase/shared";
 import { countVideosSince, getAutopilotAllowance } from "./video-quota.js";
+import { checkSpendGuard } from "./spend-guard.js";
 
 /** Statuses an episode passes through between "Start" and READY. */
 export const IN_PRODUCTION_STATUSES: EpisodeStatus[] = [
@@ -92,5 +93,6 @@ export async function getAutopilotStatus(channelId: string): Promise<AutopilotSt
   if (producing) return { ...base, state: "PRODUCING" };
   const next = nextAutopilotSlot(allowance, used);
   if (!next) return { ...base, state: "QUOTA_USED", nextVideoAt: allowance.periodEnd.toISOString() };
+  if ((await checkSpendGuard(channel.userId)).blocked) return { ...base, state: "ON_HOLD" };
   return { ...base, state: "WAITING", nextVideoAt: next.toISOString() };
 }

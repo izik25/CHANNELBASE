@@ -4,3 +4,4 @@ export * from "./credit-service.js";
 export * from "./usage-recorder.js";
 export * from "./video-quota.js";
 export * from "./autopilot.js";
+export * from "./spend-guard.js";

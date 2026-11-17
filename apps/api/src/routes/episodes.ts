@@ -6,6 +6,7 @@ import { EPISODE_PIPELINE_ORDER } from "@channelbase/shared";
 import { HttpError } from "../plugins/error-handler.js";
 import { createAndEnqueueJobRun } from "../services/job-service.js";
 import { claimVideoForEpisode, getVideoQuota } from "../services/subscription-service.js";
+import { assertSpendAllowed } from "../services/spend-guard.js";
 import { subscribeToEpisodeProgress, type EpisodeProgressEvent } from "../lib/pubsub.js";
 
 async function getOwnedEpisodeOrThrow(episodeId: string, userId: string, role: "USER" | "ADMIN") {
@@ -86,6 +87,8 @@ export default async function episodeRoutes(app: FastifyInstance) {
     if (!(STARTABLE_STATUSES as readonly string[]).includes(episode.status) || (episode.status === "PLANNED" && (await hasActiveJob(id)))) {
       throw new HttpError(409, inProgress);
     }
+    // A retry of an already-counted video costs provider money too, so the cap applies to both.
+    await assertSpendAllowed(request.user!);
     if (request.user!.role !== "ADMIN") await claimVideoForEpisode(episode);
 
     // Retrying a failed episode that already has its script and scenes resumes from the

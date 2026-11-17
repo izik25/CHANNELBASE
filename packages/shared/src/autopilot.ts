@@ -63,6 +63,8 @@ export const AUTOPILOT_STATES = [
   "WAITING",
   /** Every video of this billing period has been made; resumes when the plan renews. */
   "QUOTA_USED",
+  /** New productions are paused platform-side for now (the admin's spend cap); resumes by itself. */
+  "ON_HOLD",
 ] as const;
 export type AutopilotState = (typeof AUTOPILOT_STATES)[number];
 

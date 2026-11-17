@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { cn, formatDate as formatDateIn, formatRelativeTime as formatRelativeTimeIn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/provider";
 import { adminText } from "@/lib/i18n/admin-text";
+import { SpendGuardBanner, SpendGuardPanel, type SpendGuardData } from "@/components/admin/spend-guard-panel";
 
 interface Summary {
   totalUsers: number;
@@ -118,6 +119,7 @@ export default function AdminPage() {
   const { data: customersData } = useApiData<{ users: CustomerRow[] }>(isAdmin ? "/admin/users" : null);
   const { data: channelsData } = useApiData<{ channels: ChannelRow[] }>(isAdmin ? "/admin/channels" : null);
   const { data: subscriptionsData } = useApiData<{ subscriptions: SubscriptionRow[] }>(isAdmin ? "/admin/subscriptions" : null);
+  const { data: spendGuard, reload: reloadSpendGuard } = useApiData<SpendGuardData>(isAdmin ? "/admin/spend-guard" : null);
   const { data: customerDetail, loading: detailLoading } = useApiData<CustomerDetail>(selectedCustomerId ? `/admin/users/${selectedCustomerId}` : null, [selectedCustomerId]);
 
   async function retryJob(id: string) {
@@ -171,6 +173,8 @@ export default function AdminPage() {
         </div>
       </div>
 
+      <SpendGuardBanner data={spendGuard} a={a} />
+
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
         <StatCard label={a.stats.customers} value={summary?.totalUsers} />
         <StatCard label={a.stats.channels} value={summary?.totalChannels} />
@@ -186,6 +190,7 @@ export default function AdminPage() {
           <TabsTrigger value="subscriptions">{a.tabs.subscriptions}</TabsTrigger>
           <TabsTrigger value="jobs">{a.tabs.jobs}</TabsTrigger>
           <TabsTrigger value="providers">{a.tabs.providers}</TabsTrigger>
+          <TabsTrigger value="spend">{a.spend.tab}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="customers">
@@ -346,6 +351,10 @@ export default function AdminPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="spend">
+          <SpendGuardPanel data={spendGuard} reload={reloadSpendGuard} a={a} />
         </TabsContent>
       </Tabs>
 
