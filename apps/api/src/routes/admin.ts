@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "@channelbase/database";
-import { CostCalculator, getMonthSpend, getSpendGuardConfig, getTrippedCaps, saveSpendGuardConfig } from "@channelbase/ai";
+import { CostCalculator, getCostReport, getCostReportMonths, getMonthSpend, getSpendGuardConfig, getTrippedCaps, saveSpendGuardConfig } from "@channelbase/ai";
 import { recordAuditLog } from "../lib/audit.js";
 import { emailConfigured } from "../lib/mailer.js";
 import { enqueueJob } from "../lib/queue.js";
@@ -188,6 +188,19 @@ export default async function adminRoutes(app: FastifyInstance) {
   app.get("/admin/subscriptions", async () => {
     const subscriptions = await prisma.subscription.findMany({ include: { user: { select: { email: true } }, plan: true }, orderBy: { createdAt: "desc" }, take: 200 });
     return { subscriptions };
+  });
+
+  /**
+   * Estimated cost per video, per account (admins included) and in total, for one month
+   * (?period=YYYY-MM, default the current one) or ?period=all, plus every month's total.
+   */
+  app.get("/admin/costs", async (request) => {
+    const { period } = z.object({ period: z.string().regex(/^(\d{4}-\d{2}|all)$/).optional() }).parse(request.query);
+    const config = await getSpendGuardConfig();
+    const current = new Date().toISOString().slice(0, 7);
+    const [report, months] = await Promise.all([getCostReport(config.prices, period ?? current), getCostReportMonths(config.prices)]);
+    const allTimeUsd = months.reduce((total, m) => total + m.totalUsd, 0);
+    return { report, months, allTimeUsd, currentMonth: current };
   });
 
   /** The monthly spend safety cap: settings, this month's estimated spend, and which caps tripped. */

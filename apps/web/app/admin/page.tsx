@@ -17,6 +17,7 @@ import { cn, formatDate as formatDateIn, formatRelativeTime as formatRelativeTim
 import { useI18n } from "@/lib/i18n/provider";
 import { adminText } from "@/lib/i18n/admin-text";
 import { SpendGuardBanner, SpendGuardPanel, type SpendGuardData } from "@/components/admin/spend-guard-panel";
+import { CostReportPanel } from "@/components/admin/cost-report-panel";
 
 interface Summary {
   totalUsers: number;
@@ -190,6 +191,7 @@ export default function AdminPage() {
           <TabsTrigger value="subscriptions">{a.tabs.subscriptions}</TabsTrigger>
           <TabsTrigger value="jobs">{a.tabs.jobs}</TabsTrigger>
           <TabsTrigger value="providers">{a.tabs.providers}</TabsTrigger>
+          <TabsTrigger value="costs">{a.costs.tab}</TabsTrigger>
           <TabsTrigger value="spend">{a.spend.tab}</TabsTrigger>
         </TabsList>
 
@@ -351,6 +353,10 @@ export default function AdminPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="costs">
+          <CostReportPanel a={a} dateLocale={dateLocale} />
         </TabsContent>
 
         <TabsContent value="spend">
