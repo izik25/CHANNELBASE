@@ -47,17 +47,32 @@ export async function markFailedOrRetry(jobRunId: string, jobType: JobType, payl
   return false;
 }
 
-export async function enqueueNext(jobType: JobType, payload: Record<string, unknown> & { jobRunId?: string }): Promise<string> {
-  const jobRun = await prisma.jobRun.create({
-    data: {
-      jobType,
-      entityId: (payload.episodeId as string | undefined) ?? (payload.channelId as string | undefined) ?? "unknown",
-      channelId: payload.channelId as string | undefined,
-      episodeId: payload.episodeId as string | undefined,
-      payload: payload as Prisma.InputJsonValue,
-      status: "PENDING",
-    },
-  });
+export interface EnqueueOptions {
+  /** A second enqueue with the same key is skipped (returns null) — used by autopilot so a job is never queued twice. */
+  idempotencyKey?: string;
+  maxAttempts?: number;
+}
+
+/** Creates the JobRun row and queues the job; returns its id, or null when `idempotencyKey` was already used. */
+export async function enqueueNext(jobType: JobType, payload: Record<string, unknown> & { jobRunId?: string }, options: EnqueueOptions = {}): Promise<string | null> {
+  let jobRun;
+  try {
+    jobRun = await prisma.jobRun.create({
+      data: {
+        jobType,
+        entityId: (payload.episodeId as string | undefined) ?? (payload.channelId as string | undefined) ?? "unknown",
+        channelId: payload.channelId as string | undefined,
+        episodeId: payload.episodeId as string | undefined,
+        payload: payload as Prisma.InputJsonValue,
+        status: "PENDING",
+        idempotencyKey: options.idempotencyKey,
+        maxAttempts: options.maxAttempts ?? 3,
+      },
+    });
+  } catch (err) {
+    if (options.idempotencyKey && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return null;
+    throw err;
+  }
   await queue.add(jobType, { ...payload, jobRunId: jobRun.id }, { jobId: jobRun.id, removeOnComplete: 500, removeOnFail: 500 });
   return jobRun.id;
 }

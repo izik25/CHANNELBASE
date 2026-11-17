@@ -82,11 +82,13 @@ placeholders before any non-local deployment — `ENCRYPTION_KEY` in particular 
 
 ## Feature flags
 
-`FEATURE_YOUTUBE_PUBLISHING`, `FEATURE_AUTOPILOT`, `FEATURE_REAL_VIDEO_GENERATION`,
-`FEATURE_REAL_IMAGE_GENERATION` gate functionality that's architecturally complete but should stay
-off until you've configured the corresponding real credentials (and, for `FEATURE_AUTOPILOT`,
-until you've built the publishing safety review flow — the API rejects enabling it today with a
-clear 403).
+`FEATURE_YOUTUBE_PUBLISHING`, `FEATURE_REAL_VIDEO_GENERATION`, `FEATURE_REAL_IMAGE_GENERATION`
+gate functionality that's architecturally complete but should stay off until you've configured the
+corresponding real credentials.
+
+`AUTOPILOT_PAUSED=true` is the emergency stop for autopilot (see docs/PRODUCTION_PIPELINE.md):
+the worker's scheduler keeps running but starts, retries and publishes nothing. Channels keep their
+mode, so setting it back to `false` (and recreating the worker) resumes everything.
 
 ## Billing webhooks
 

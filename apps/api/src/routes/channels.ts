@@ -11,6 +11,7 @@ import { createAndEnqueueJobRun } from "../services/job-service.js";
 import { subscribeToBuildProgress } from "../lib/pubsub.js";
 import { recordAuditLog } from "../lib/audit.js";
 import { assertCanBuildChannel } from "../services/channel-limits.js";
+import { getAutopilotStatus } from "@channelbase/ai";
 
 const promptSchema = z.string().trim().min(10, "Describe your channel in a bit more detail.").max(2000);
 const channelNameSchema = z.string().trim().min(2, "Give your channel a name.").max(40, "Keep the name under 40 characters.");
@@ -76,6 +77,8 @@ export default async function channelRoutes(app: FastifyInstance) {
         tagline: tagline ?? null,
         draftPrompt: prompt,
         status: "DRAFT",
+        // The channel runs itself from day one; the creator can switch to manual in Settings.
+        approvalMode: "AUTOPILOT",
       },
     });
     await recordAuditLog({ userId: request.user!.id, action: "channel.create", entityType: "Channel", entityId: channel.id });
@@ -349,13 +352,6 @@ export default async function channelRoutes(app: FastifyInstance) {
     const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
     const body = settingsSchema.parse(request.body);
 
-    if (body.approvalMode === "AUTOPILOT") {
-      throw new HttpError(
-        403,
-        "AUTOPILOT is experimental and disabled until the publishing safety review flow ships. Use MANUAL approval for now.",
-      );
-    }
-
     const updated = await prisma.channel.update({
       where: { id: channel.id },
       data: {
@@ -365,6 +361,16 @@ export default async function channelRoutes(app: FastifyInstance) {
         monthlySpendLimitUsd: body.monthlySpendLimitUsd,
       },
     });
+    if (body.approvalMode && body.approvalMode !== channel.approvalMode) {
+      await recordAuditLog({ userId: request.user!.id, action: `channel.approval_mode.${body.approvalMode.toLowerCase()}`, entityType: "Channel", entityId: channel.id });
+    }
     return reply.send({ channel: updated });
+  });
+
+  /** What autopilot is doing for this channel: next video, what's in production, and anything waiting for the creator. */
+  app.get("/channels/:id/autopilot", async (request) => {
+    const { id } = request.params as { id: string };
+    await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
+    return { autopilot: await getAutopilotStatus(id) };
   });
 }

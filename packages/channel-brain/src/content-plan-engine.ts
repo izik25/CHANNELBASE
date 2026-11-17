@@ -10,7 +10,8 @@ targetPublishDate across the period.`;
 export class ContentPlanEngine {
   constructor(private readonly llm: LLMProvider) {}
 
-  async generate(spec: ChannelSpec, periodStart: Date, periodEnd: Date): Promise<ContentPlanDraft> {
+  /** `avoidTitles`: ideas the channel already has, so a follow-up calendar doesn't repeat them. */
+  async generate(spec: ChannelSpec, periodStart: Date, periodEnd: Date, avoidTitles: string[] = []): Promise<ContentPlanDraft> {
     const days = Math.max(1, Math.round((periodEnd.getTime() - periodStart.getTime()) / 86_400_000));
     const weeks = Math.max(1, Math.round(days / 7));
     const longVideoCount = spec.contentStrategy.episodesPerWeek * weeks;
@@ -26,7 +27,14 @@ on these days when possible: ${spec.publishingStrategy.bestPublishingDays.join("
 
 Every video is at most ${MAX_VIDEO_SECONDS} seconds long: no item's targetDurationSeconds may exceed ${MAX_VIDEO_SECONDS}, so pick
 ideas that land in under a minute.
-Generate exactly ${longVideoCount + shortCount} items total (periodStart/periodEnd should match the period above).`;
+Generate exactly ${longVideoCount + shortCount} items total (periodStart/periodEnd should match the period above).${
+      avoidTitles.length
+        ? `
+
+The channel has already covered or planned these ideas. Every new item must be clearly different from all of them:
+${avoidTitles.map((t) => `- ${t}`).join("\n")}`
+        : ""
+    }`;
 
     const draft = await this.llm.generateStructured({
       systemPrompt: SYSTEM_PROMPT,

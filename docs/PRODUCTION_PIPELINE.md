@@ -37,6 +37,45 @@ milestones, not per-substep granularity.
 types for future "regenerate this" actions, reusing the same channel-brain engines the initial
 build uses.
 
+## Autopilot
+
+Every channel has an `approvalMode`. New channels start on `AUTOPILOT` (the creator can switch to
+`MANUAL` in the channel's Settings tab). In manual mode nothing happens until the creator clicks
+Start and Publish on an episode.
+
+On autopilot, the worker runs a recurring BullMQ job (`AUTOPILOT_TICK`, every 5 minutes, one pass
+at a time via a Redis lock; `apps/worker/src/autopilot/scheduler.ts`). Each pass, for every ACTIVE
+channel on autopilot:
+
+1. **Stalled productions** (an in-production episode with no job activity for 2h, e.g. a lost job)
+   are marked FAILED.
+2. **Failed productions** are retried automatically up to 2 times, 15 minutes after the failure,
+   resuming from the visuals when the script exists (the same rule as the Retry button; retries
+   don't use up another video).
+3. **Finished (READY) videos** are uploaded to the channel's connected YouTube account if their
+   quality review passes (score ≥ 50 and no risk flags). Flagged videos wait for the creator's
+   Publish click. A failed upload is never retried automatically (a retry after a half-finished
+   upload could publish twice); it's listed on the channel page instead.
+4. **The next video starts** when the plan's pace allows it: a plan's N videos are spread evenly
+   over its billing period (slot i opens at `periodStart + i·period/N`, slot 0 immediately;
+   `packages/shared/src/autopilot.ts`). At most one video per account per pass, at most one in
+   production per channel, nothing at all until a YouTube channel is connected. The video is
+   claimed from the plan with the same `claimVideoForEpisode` the Start button uses
+   (`packages/ai/src/video-quota.ts`). Admins without a plan get 4 videos per calendar month.
+5. **Ideas**: the next IDEA episode, else one made from the next unused content-plan item; when the
+   calendar is used up, a `GENERATE_CONTENT_PLAN` job makes the next 30 days (told to avoid the
+   channel's earlier ideas), at most once a day.
+
+Every job autopilot queues carries an idempotency key (`autopilot-start:`, `autopilot-retry:`,
+`autopilot-publish:`, `autopilot-plan:`), and every state change is a conditional update
+(IDEA→PLANNED, FAILED→…, READY→SCHEDULED), so overlapping passes or a simultaneous click by the
+creator can't start, retry or publish anything twice. `GET /channels/:id/autopilot` reports the
+state the channel page shows (next video, what's in production, what waits for the creator).
+`AUTOPILOT_PAUSED=true` stops it all without changing any channel's mode.
+
+The integration test `apps/worker/src/autopilot/__tests__/scheduler.integration.test.ts` runs the
+scheduler against a real, disposable Postgres schema (see its header for how).
+
 ## A failed scene doesn't restart the episode
 
 Each scene's image/voice/video generation is a separate `Asset` row keyed by

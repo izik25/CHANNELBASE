@@ -208,7 +208,7 @@ model Channel {
   tagline      String?
   draftPrompt  String?
   status       ChannelStatus @default(DRAFT)
-  approvalMode ApprovalMode  @default(MANUAL)
+  approvalMode ApprovalMode  @default(AUTOPILOT)
   language     String        @default("en")
   countryTarget String?
   primaryPlatform Platform   @default(YOUTUBE)

@@ -14,6 +14,7 @@ import { RouterBackedLLMProvider } from "../lib/llm-adapter.js";
 import { publishBuildProgress } from "../lib/pubsub.js";
 import { markCompleted, markFailedOrRetry, markProgress, markRunning } from "../lib/job-run.js";
 import { generateBrandAsset, generateCharacterReferenceAssets } from "../services/asset-generation.js";
+import { createEpisodeFromPlanItem } from "../lib/plan-episodes.js";
 
 const log = createLogger("worker:create-channel");
 const llm = new RouterBackedLLMProvider(providerRouter);
@@ -209,21 +210,7 @@ export async function processCreateChannel(payload: CreateChannelPayload): Promi
     await announce(channelId, "PREPARING_FIRST_EPISODES", "IN_PROGRESS");
     const firstBatchCutoff = new Date(periodStart.getTime() + FIRST_EPISODE_BATCH_DAYS * 24 * 60 * 60 * 1000);
     const firstBatch = contentPlan.items.filter((item) => item.targetPublishDate <= firstBatchCutoff);
-    for (const item of firstBatch) {
-      await prisma.episode.create({
-        data: {
-          channelId,
-          contentPlanItemId: item.id,
-          title: item.titleIdea,
-          format: item.format,
-          targetDurationSeconds: item.targetDurationSeconds,
-          targetPublishDate: item.targetPublishDate,
-          hook: item.hook,
-          summary: item.concept,
-          status: "IDEA",
-        },
-      });
-    }
+    for (const item of firstBatch) await createEpisodeFromPlanItem(channelId, item);
     await announce(channelId, "PREPARING_FIRST_EPISODES", "COMPLETED");
     await markProgress(jobRunId, CHANNEL_BUILD_STAGE_PROGRESS.PREPARING_FIRST_EPISODES, "PREPARING_FIRST_EPISODES");
 

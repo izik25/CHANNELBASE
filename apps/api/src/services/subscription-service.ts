@@ -1,5 +1,5 @@
 import { Prisma, prisma } from "@channelbase/database";
-import { CreditService } from "@channelbase/ai";
+import { CreditService, VideoQuotaError, claimVideoForEpisode as claimVideo, getCurrentSubscription, getVideoQuota } from "@channelbase/ai";
 import { createLogger } from "@channelbase/logger";
 import type { BillingProvider, BillingWebhookEvent } from "@channelbase/providers";
 import { activePromotion, discountedPrice, PROMOTION_PAYMENT_GRACE_MS } from "@channelbase/shared";
@@ -7,11 +7,8 @@ import { HttpError } from "../plugins/error-handler.js";
 
 const log = createLogger("api:subscriptions");
 
-/** A monthly renewal charge can be reported a little after the period it pays for ends. */
-const RENEWAL_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type Db = Prisma.TransactionClient;
 type PaymentSucceededEvent = Extract<BillingWebhookEvent, { type: "payment.succeeded" }>;
 
 /** Same day next month, clamped to the month's last day (Jan 31 → Feb 28). */
@@ -25,74 +22,17 @@ export function addMonths(date: Date, months: number): Date {
   return result;
 }
 
-/** The subscription whose plan currently lets the user produce videos, if any. */
-export function getCurrentSubscription(userId: string, db: Db = prisma) {
-  const now = Date.now();
-  return db.subscription.findFirst({
-    where: {
-      userId,
-      OR: [
-        { status: "ACTIVE", currentPeriodEnd: { gt: new Date(now - RENEWAL_GRACE_MS) } },
-        // Cancelling stops the renewals but keeps what was already paid for until the period ends.
-        { status: "CANCELED", currentPeriodEnd: { gt: new Date(now) } },
-      ],
-    },
-    include: { plan: true },
-    orderBy: { createdAt: "desc" },
-  });
-}
+// The quota rules live in @channelbase/ai so the worker's autopilot applies exactly the same ones.
+export { getCurrentSubscription, getVideoQuota };
 
-function countVideosSince(userId: string, since: Date, db: Db = prisma) {
-  return db.episode.count({ where: { channel: { userId }, productionStartedAt: { gte: since } } });
-}
-
-export async function getVideoQuota(userId: string) {
-  const subscription = await getCurrentSubscription(userId);
-  if (!subscription || subscription.plan.videosPerMonth === 0) return null;
-  const used = await countVideosSince(userId, subscription.currentPeriodStart);
-  const limit = subscription.plan.videosPerMonth;
-  return {
-    used,
-    limit,
-    remaining: Math.max(0, limit - used),
-    planName: subscription.plan.name,
-    status: subscription.status,
-    periodEnd: subscription.currentPeriodEnd,
-  };
-}
-
-/**
- * Counts an episode against its owner's monthly video quota the first time it goes into
- * production; retrying a failed episode is free. Everything before that (building the
- * channel, brand, logo, characters, content plan) needs no plan. Throws 402 with a code the
- * web app opens the plans dialog on.
- */
+/** Claims a video from the owner's plan; throws 402 with a code the web app opens the plans dialog on. */
 export async function claimVideoForEpisode(episode: { id: string; productionStartedAt: Date | null; channel: { userId: string } }) {
-  if (episode.productionStartedAt) return;
-  const userId = episode.channel.userId;
-
-  await prisma.$transaction(async (tx) => {
-    const subscription = await getCurrentSubscription(userId, tx);
-    if (!subscription || subscription.plan.videosPerMonth === 0) {
-      throw new HttpError(402, "Choose a plan to start producing videos.", "SUBSCRIPTION_REQUIRED");
-    }
-    // Serializes claims against the same subscription, so two quick clicks can't both take the last video.
-    await tx.$queryRaw`SELECT "id" FROM "Subscription" WHERE "id" = ${subscription.id} FOR UPDATE`;
-
-    const current = await tx.episode.findUniqueOrThrow({ where: { id: episode.id }, select: { productionStartedAt: true } });
-    if (current.productionStartedAt) return;
-
-    const used = await countVideosSince(userId, subscription.currentPeriodStart, tx);
-    if (used >= subscription.plan.videosPerMonth) {
-      const renewsOn = subscription.currentPeriodEnd.toISOString().slice(0, 10);
-      throw new HttpError(
-        402,
-        `You've used all ${subscription.plan.videosPerMonth} videos of your ${subscription.plan.name} plan for this period (renews ${renewsOn}). Upgrade to keep producing.`,
-        "VIDEO_LIMIT_REACHED",
-      );
-    }
-    await tx.episode.update({ where: { id: episode.id }, data: { productionStartedAt: new Date() } });
-  });
+  try {
+    await claimVideo(episode);
+  } catch (err) {
+    if (err instanceof VideoQuotaError) throw new HttpError(402, err.message, err.code);
+    throw err;
+  }
 }
 
 /**

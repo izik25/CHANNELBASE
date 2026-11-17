@@ -115,8 +115,11 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
 
+  // Emergency stop for the autopilot scheduler (worker). Channels keep their mode; nothing new is
+  // started, retried or published automatically while this is true.
+  AUTOPILOT_PAUSED: booleanFromEnv(false),
+
   FEATURE_YOUTUBE_PUBLISHING: booleanFromEnv(false),
-  FEATURE_AUTOPILOT: booleanFromEnv(false),
   FEATURE_ANALYTICS: booleanFromEnv(true),
   FEATURE_REAL_VIDEO_GENERATION: booleanFromEnv(false),
   FEATURE_REAL_IMAGE_GENERATION: booleanFromEnv(false),

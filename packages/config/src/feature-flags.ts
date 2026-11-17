@@ -7,7 +7,6 @@ import { env } from "./env.js";
  */
 export interface FeatureFlags {
   youtubePublishing: boolean;
-  autopilot: boolean;
   analytics: boolean;
   realVideoGeneration: boolean;
   realImageGeneration: boolean;
@@ -16,7 +15,6 @@ export interface FeatureFlags {
 export function getFeatureFlags(): FeatureFlags {
   return {
     youtubePublishing: env.FEATURE_YOUTUBE_PUBLISHING,
-    autopilot: env.FEATURE_AUTOPILOT,
     analytics: env.FEATURE_ANALYTICS,
     realVideoGeneration: env.FEATURE_REAL_VIDEO_GENERATION,
     realImageGeneration: env.FEATURE_REAL_IMAGE_GENERATION,

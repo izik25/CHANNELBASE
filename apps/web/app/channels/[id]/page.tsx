@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/lib/i18n/provider";
 import { useAuth } from "@/lib/auth-context";
+import { AutopilotCard } from "@/components/autopilot-card";
 
 interface Episode {
   id: string;
@@ -45,6 +46,8 @@ export default function ChannelOverviewPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      <AutopilotCard channelId={params.id} />
+
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard icon={<PlayCircle className="h-4 w-4" />} label={o.inProduction} value={loading ? undefined : inProduction.length} />
         <StatCard icon={<CalendarDays className="h-4 w-4" />} label={o.scheduled} value={loading ? undefined : scheduled.length} />

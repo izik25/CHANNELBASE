@@ -1,4 +1,6 @@
-import { Worker, type Job } from "bullmq";
+import { Queue, Worker, type Job } from "bullmq";
+import { env } from "@channelbase/config";
+import { AUTOPILOT_TICK_MS } from "@channelbase/shared";
 import { createLogger } from "@channelbase/logger";
 import type { JobType } from "@channelbase/shared";
 import { QUEUE_NAME, connection } from "./lib/queue.js";
@@ -16,6 +18,7 @@ import { processAssembleVideo } from "./processors/assemble-video.js";
 import { processGenerateThumbnail } from "./processors/generate-thumbnail.js";
 import { processGenerateMetadata } from "./processors/generate-metadata.js";
 import { processPublishVideo } from "./processors/publish-video.js";
+import { runAutopilotTick } from "./autopilot/scheduler.js";
 
 const log = createLogger("worker");
 
@@ -37,9 +40,28 @@ const handlers: Record<JobType, (payload: any) => Promise<void>> = {
   PUBLISH_VIDEO: processPublishVideo,
 };
 
+/** Not a JobType: the autopilot pass is a recurring scheduler job with no JobRun row of its own. */
+const AUTOPILOT_TICK = "AUTOPILOT_TICK";
+
+async function runAutopilotPass() {
+  if (env.AUTOPILOT_PAUSED) return;
+  // Only one pass at a time, even with several worker processes or a slow pass.
+  const locked = await connection.set("autopilot:tick-lock", String(process.pid), "PX", AUTOPILOT_TICK_MS - 10_000, "NX");
+  if (!locked) return;
+  try {
+    await runAutopilotTick();
+  } finally {
+    await connection.del("autopilot:tick-lock");
+  }
+}
+
 const worker = new Worker(
   QUEUE_NAME,
   async (job: Job) => {
+    if (job.name === AUTOPILOT_TICK) {
+      await runAutopilotPass();
+      return;
+    }
     const handler = handlers[job.name as JobType];
     if (!handler) {
       log.error({ jobName: job.name, jobId: job.id }, "no handler registered for job type");
@@ -56,6 +78,13 @@ worker.on("failed", (job, err) => {
 });
 
 worker.on("ready", () => log.info("worker ready and listening for jobs"));
+
+// Upserting is idempotent: every worker start (re)declares the same single recurring job.
+const schedulerQueue = new Queue(QUEUE_NAME, { connection });
+schedulerQueue
+  .upsertJobScheduler("autopilot", { every: AUTOPILOT_TICK_MS }, { name: AUTOPILOT_TICK, opts: { removeOnComplete: 50, removeOnFail: 50 } })
+  .then(() => log.info({ everyMs: AUTOPILOT_TICK_MS, paused: env.AUTOPILOT_PAUSED }, "autopilot scheduler registered"))
+  .catch((err) => log.error({ err }, "failed to register the autopilot scheduler"));
 
 process.on("SIGTERM", async () => {
   log.info("SIGTERM received, closing worker gracefully");

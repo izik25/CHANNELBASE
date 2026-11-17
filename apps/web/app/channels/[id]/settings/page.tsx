@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useApiData } from "@/lib/hooks";
-import { api, ApiError } from "@/lib/api-client";
+import { api } from "@/lib/api-client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,7 @@ export default function SettingsPage() {
   const [language, setLanguage] = useState("en");
   const [spendLimit, setSpendLimit] = useState("");
   const [saving, setSaving] = useState(false);
+  const [switching, setSwitching] = useState(false);
 
   useEffect(() => {
     if (data?.channel) {
@@ -55,19 +56,21 @@ export default function SettingsPage() {
     }
   }
 
-  async function requestAutopilot() {
+  async function setApprovalMode(mode: "MANUAL" | "AUTOPILOT") {
+    setSwitching(true);
     try {
-      await api.patch(`/channels/${params.id}/settings`, { approvalMode: "AUTOPILOT" });
+      await api.patch(`/channels/${params.id}/settings`, { approvalMode: mode });
+      toast({ title: mode === "AUTOPILOT" ? st.autopilotOn : st.autopilotOff, variant: "success" });
+      reload();
     } catch (err) {
-      toast({
-        title: st.autopilotExperimental,
-        description: err instanceof ApiError ? i18n.errorMessage(err) : st.notAvailable,
-        variant: "destructive",
-      });
+      toast({ title: st.saveFailed, description: i18n.errorMessage(err), variant: "destructive" });
+    } finally {
+      setSwitching(false);
     }
   }
 
   if (loading || !data) return <Skeleton className="h-96" />;
+  const autopilot = data.channel.approvalMode === "AUTOPILOT";
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
@@ -95,14 +98,18 @@ export default function SettingsPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             {st.approvalMode}
-            <Badge variant="warning">{st.autopilotBadge}</Badge>
+            <Badge variant={autopilot ? "success" : "secondary"}>{autopilot ? st.autopilotLabel : st.manualLabel}</Badge>
           </CardTitle>
-          <CardDescription>{st.approvalDesc}</CardDescription>
+          <CardDescription>{autopilot ? st.autopilotDesc : st.manualDesc}</CardDescription>
         </CardHeader>
-        <CardContent className="flex items-center gap-3">
-          <Badge variant={data.channel.approvalMode === "MANUAL" ? "default" : "secondary"}>{st.manualCurrent}</Badge>
-          <Button variant="outline" size="sm" onClick={requestAutopilot}>
-            {st.tryAutopilot}
+        <CardContent className="flex flex-col gap-3">
+          <ul className="list-disc ps-5 text-sm text-muted-foreground">
+            <li>{st.autopilotPoint1}</li>
+            <li>{st.autopilotPoint2}</li>
+            <li>{st.autopilotPoint3}</li>
+          </ul>
+          <Button variant={autopilot ? "outline" : "default"} onClick={() => setApprovalMode(autopilot ? "MANUAL" : "AUTOPILOT")} loading={switching} className="self-start">
+            {autopilot ? st.switchToManual : st.switchToAutopilot}
           </Button>
         </CardContent>
       </Card>

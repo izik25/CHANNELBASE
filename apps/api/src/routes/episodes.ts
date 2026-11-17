@@ -15,7 +15,12 @@ async function getOwnedEpisodeOrThrow(episodeId: string, userId: string, role: "
   return episode;
 }
 
-const NON_STARTABLE_STATUSES = new Set(["ASSET_GENERATION", "VOICE_GENERATION", "VIDEO_GENERATION", "ASSEMBLY", "PUBLISHED"]);
+/** PLANNED is startable only when no job is actually queued for it (a start that never got going). */
+const STARTABLE_STATUSES = ["IDEA", "PLANNED", "FAILED"] as const;
+
+async function hasActiveJob(episodeId: string) {
+  return (await prisma.jobRun.count({ where: { episodeId, status: { in: ["PENDING", "RUNNING", "RETRYING"] } } })) > 0;
+}
 
 export default async function episodeRoutes(app: FastifyInstance) {
   app.addHook("onRequest", app.authenticate);
@@ -54,7 +59,9 @@ export default async function episodeRoutes(app: FastifyInstance) {
       throw new HttpError(400, "Connect this channel to YouTube (the YouTube tab) before publishing.");
     }
 
-    await prisma.episode.update({ where: { id }, data: { status: "SCHEDULED" } });
+    // Conditional, so a double click (or autopilot publishing it at that moment) can't upload twice.
+    const taken = await prisma.episode.updateMany({ where: { id, status: "READY" }, data: { status: "SCHEDULED" } });
+    if (taken.count === 0) throw new HttpError(409, "This episode is already being published.");
     const jobRun = await createAndEnqueueJobRun({
       jobType: "PUBLISH_VIDEO",
       entityId: episode.id,
@@ -75,8 +82,9 @@ export default async function episodeRoutes(app: FastifyInstance) {
   app.post("/episodes/:id/generate", async (request, reply) => {
     const { id } = request.params as { id: string };
     const episode = await getOwnedEpisodeOrThrow(id, request.user!.id, request.user!.role);
-    if (NON_STARTABLE_STATUSES.has(episode.status) || episode.status === "READY") {
-      throw new HttpError(409, `Episode is already in progress or complete (status: ${episode.status}).`);
+    const inProgress = `Episode is already in progress or complete (status: ${episode.status}).`;
+    if (!(STARTABLE_STATUSES as readonly string[]).includes(episode.status) || (episode.status === "PLANNED" && (await hasActiveJob(id)))) {
+      throw new HttpError(409, inProgress);
     }
     if (request.user!.role !== "ADMIN") await claimVideoForEpisode(episode);
 
@@ -84,7 +92,10 @@ export default async function episodeRoutes(app: FastifyInstance) {
     // visuals stage; stages reuse every asset that's already READY, so only what failed
     // is generated (and paid for) again. A fresh episode starts with the script.
     const resume = episode.status === "FAILED" && (await prisma.scene.count({ where: { episodeId: id, directorSpec: { not: Prisma.DbNull } } })) > 0;
-    await prisma.episode.update({ where: { id }, data: { status: resume ? "ASSET_GENERATION" : "PLANNED", lastError: null } });
+    // Conditional on the status we checked, so a double click (or autopilot starting the same
+    // episode at that moment) can't queue the production twice.
+    const taken = await prisma.episode.updateMany({ where: { id, status: episode.status }, data: { status: resume ? "ASSET_GENERATION" : "PLANNED", lastError: null } });
+    if (taken.count === 0) throw new HttpError(409, inProgress);
     const jobRun = await createAndEnqueueJobRun({
       jobType: resume ? "GENERATE_IMAGE" : "GENERATE_SCRIPT",
       entityId: episode.id,

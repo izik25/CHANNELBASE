@@ -28,7 +28,13 @@ export async function processGenerateContentPlan(payload: GenerateContentPlanPay
     const periodStart = payload.periodStart ? new Date(payload.periodStart) : new Date();
     const periodEnd = payload.periodEnd ? new Date(payload.periodEnd) : new Date(periodStart.getTime() + 30 * 24 * 60 * 60 * 1000);
 
-    const draft = await contentPlanEngine.generate(spec, periodStart, periodEnd);
+    const previous = await prisma.contentPlanItem.findMany({
+      where: { contentPlan: { channelId } },
+      select: { titleIdea: true },
+      orderBy: { targetPublishDate: "desc" },
+      take: 60,
+    });
+    const draft = await contentPlanEngine.generate(spec, periodStart, periodEnd, previous.map((p) => p.titleIdea));
     const plan = await prisma.contentPlan.create({
       data: {
         channelId,
