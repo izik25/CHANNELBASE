@@ -12,6 +12,9 @@ import {
   buildPingPongCommand,
   buildSceneSegmentCommand,
   buildShortsCropCommand,
+  buildSplitSegmentCommand,
+  buildStillSegmentCommand,
+  type StillMotion,
 } from "./command-builders.js";
 
 const log = createLogger("media-composer");
@@ -22,9 +25,24 @@ export interface ComposableAsset {
   durationSeconds?: number;
 }
 
+/**
+ * One scene. The asset itself is its main visual: a video clip, or a still that assembly animates
+ * (cheap UGC formats need no generated video). `layout` defaults from the asset: a video plays
+ * as a clip, an image as a still.
+ */
 export interface SceneClip extends ComposableAsset {
   /** The scene's narration; the scene lasts as long as it (plus a short breath). */
   voice?: ComposableAsset;
+  layout?: "clip" | "still" | "split";
+  /** still: handheld drift (a creator on camera) or slow push-in (a shot of the subject). */
+  motion?: StillMotion;
+  /** split: the second panel (the main asset is the first). */
+  second?: ComposableAsset;
+}
+
+export function sceneLayout(clip: SceneClip): "clip" | "still" | "split" {
+  if (clip.layout) return clip.layout;
+  return clip.mimeType.startsWith("image/") ? "still" : "clip";
 }
 
 export interface ComposeEpisodeParams {
@@ -45,14 +63,19 @@ export interface ComposeShortParams {
 }
 
 const REAL_VIDEO_MIME = "video/mp4";
+const REAL_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const LOGO_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
 /** Pause after each scene's narration before the next scene starts. */
 const NARRATION_TAIL_SECONDS = 0.4;
 const MIN_SCENE_SECONDS = 2;
 
+/** A still with no narration holds this long. */
+const SILENT_STILL_SECONDS = 3;
+
 /** How long a scene runs in the final cut: its narration plus a breath, else its clip. */
 export function sceneDurationSeconds(clip: SceneClip): number {
   if (clip.voice?.durationSeconds) return Math.max(MIN_SCENE_SECONDS, clip.voice.durationSeconds + NARRATION_TAIL_SECONDS);
+  if (sceneLayout(clip) !== "clip") return SILENT_STILL_SECONDS;
   return Math.max(MIN_SCENE_SECONDS, clip.durationSeconds ?? 5);
 }
 
@@ -95,18 +118,28 @@ export class MediaComposer {
       const segmentPaths: string[] = [];
       let totalSeconds = 0;
       for (const [i, clip] of params.clips.entries()) {
-        const clipPath = await this.downloadTo(clip.storageKey, path.join(workDir, `clip-${i}.mp4`));
         const voicePath = clip.voice ? await this.downloadTo(clip.voice.storageKey, path.join(workDir, `voice-${i}${extensionFor(clip.voice.mimeType)}`)) : undefined;
         const duration = sceneDurationSeconds(clip);
-        const clipSeconds = (await this.ffmpeg.probeDuration(clipPath)) ?? clip.durationSeconds ?? 5;
-
-        let source = clipPath;
-        if (duration > clipSeconds + 0.5) {
-          source = path.join(workDir, `pingpong-${i}.mp4`);
-          await this.ffmpeg.run(buildPingPongCommand(clipPath, source));
-        }
         const segment = path.join(workDir, `segment-${i}.mp4`);
-        await this.ffmpeg.run(buildSceneSegmentCommand({ clipPath: source, voicePath, durationSeconds: duration, outputPath: segment }));
+        const layout = sceneLayout(clip);
+
+        if (layout === "split" && clip.second) {
+          const firstPath = await this.downloadTo(clip.storageKey, path.join(workDir, `panel-${i}-a${extensionFor(clip.mimeType)}`));
+          const secondPath = await this.downloadTo(clip.second.storageKey, path.join(workDir, `panel-${i}-b${extensionFor(clip.second.mimeType)}`));
+          await this.ffmpeg.run(buildSplitSegmentCommand({ firstPath, secondPath, voicePath, durationSeconds: duration, outputPath: segment }));
+        } else if (layout !== "clip") {
+          const imagePath = await this.downloadTo(clip.storageKey, path.join(workDir, `still-${i}${extensionFor(clip.mimeType)}`));
+          await this.ffmpeg.run(buildStillSegmentCommand({ imagePath, voicePath, durationSeconds: duration, motion: clip.motion ?? "push", outputPath: segment }));
+        } else {
+          const clipPath = await this.downloadTo(clip.storageKey, path.join(workDir, `clip-${i}.mp4`));
+          const clipSeconds = (await this.ffmpeg.probeDuration(clipPath)) ?? clip.durationSeconds ?? 5;
+          let source = clipPath;
+          if (duration > clipSeconds + 0.5) {
+            source = path.join(workDir, `pingpong-${i}.mp4`);
+            await this.ffmpeg.run(buildPingPongCommand(clipPath, source));
+          }
+          await this.ffmpeg.run(buildSceneSegmentCommand({ clipPath: source, voicePath, durationSeconds: duration, outputPath: segment }));
+        }
         segmentPaths.push(segment);
         totalSeconds += duration;
       }
@@ -181,8 +214,14 @@ export class MediaComposer {
   }
 
   private allAssetsReal(params: ComposeEpisodeParams): boolean {
-    const assets = [...params.clips, ...params.clips.map((c) => c.voice), params.music].filter((a): a is ComposableAsset => Boolean(a));
-    return params.clips.every((c) => c.mimeType === REAL_VIDEO_MIME) && assets.every((a) => !a.mimeType.includes("mock") && !a.mimeType.includes("json"));
+    const assets = [...params.clips, ...params.clips.map((c) => c.voice), ...params.clips.map((c) => c.second), params.music].filter((a): a is ComposableAsset => Boolean(a));
+    const visualsReal = params.clips.every((c) => {
+      const layout = sceneLayout(c);
+      if (layout === "clip") return c.mimeType === REAL_VIDEO_MIME;
+      const images = layout === "split" ? [c, c.second] : [c];
+      return images.every((img) => Boolean(img) && REAL_IMAGE_MIMES.has(img!.mimeType));
+    });
+    return visualsReal && assets.every((a) => !a.mimeType.includes("mock") && !a.mimeType.includes("json"));
   }
 
   private async downloadTo(storageKey: string, localPath: string): Promise<string> {
@@ -195,7 +234,7 @@ export class MediaComposer {
     const manifest = {
       mock: true,
       note: "ffmpeg unavailable or one or more inputs were mock placeholders — no real composition ran.",
-      clips: params.clips.map((c) => c.storageKey),
+      clips: params.clips.map((c) => ({ layout: sceneLayout(c), visual: c.storageKey, second: c.second?.storageKey })),
       narration: params.clips.map((c) => c.voice?.storageKey ?? null),
       music: params.music?.storageKey,
       hasSubtitles: Boolean(params.subtitleSrt),
@@ -204,7 +243,7 @@ export class MediaComposer {
     const key = `final/mock/${params.idempotencyKey}.mock.json`;
     const buffer = Buffer.from(JSON.stringify(manifest, null, 2));
     const { url } = await this.storage.upload({ key, body: buffer, contentType: "application/json" });
-    const durationSeconds = params.clips.reduce((sum, c) => sum + (c.durationSeconds ?? 0), 0);
+    const durationSeconds = params.clips.reduce((sum, c) => sum + sceneDurationSeconds(c), 0);
     log.info({ key }, "composed mock final video (manifest only)");
     return {
       status: "READY",

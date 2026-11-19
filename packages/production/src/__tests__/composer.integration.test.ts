@@ -48,6 +48,9 @@ describe.skipIf(!hasFfmpeg)("MediaComposer (real ffmpeg)", () => {
     await make("voice-a.wav", ["-f", "lavfi", "-i", "sine=frequency=440:duration=3.5", "-ac", "1", "-ar", "24000"]);
     await make("music.mp3", ["-f", "lavfi", "-i", "sine=frequency=220:duration=2"]);
     await make("logo.png", ["-f", "lavfi", "-i", "color=c=red:size=512x512", "-frames:v", "1"]);
+    // Stills like the image model returns: landscape for full-frame scenes, square for split-screen panels.
+    await make("still.png", ["-f", "lavfi", "-i", "testsrc=size=1536x1024", "-frames:v", "1"]);
+    await make("panel.png", ["-f", "lavfi", "-i", "testsrc2=size=1024x1024", "-frames:v", "1"]);
   }, 60_000);
 
   afterAll(async () => {
@@ -81,6 +84,26 @@ describe.skipIf(!hasFfmpeg)("MediaComposer (real ffmpeg)", () => {
     expect(streams).toContain("audio");
     expect(streams).toContain("subtitle");
     expect(await new FFmpegService().probeDuration(out)).toBeGreaterThan(5);
+  }, 120_000);
+
+  it("animates stills and builds split screens without any generated video", async () => {
+    const voice = { storageKey: "voice-a.wav", mimeType: "audio/wav", durationSeconds: 3.5 };
+    const clips = [
+      { storageKey: "still.png", mimeType: "image/png", motion: "handheld" as const, voice },
+      { storageKey: "panel.png", mimeType: "image/png", layout: "split" as const, second: { storageKey: "still.png", mimeType: "image/png" }, voice },
+      { storageKey: "still.png", mimeType: "image/png" },
+      { storageKey: "clip-b.mp4", mimeType: "video/mp4", durationSeconds: 2 },
+    ];
+    const result = await new MediaComposer(storage).composeEpisode({ clips, idempotencyKey: "ugc" });
+    const expected = clips.reduce((sum, c) => sum + sceneDurationSeconds(c), 0); // 3.9 + 3.9 + 3 + 2
+    expect(result.mimeType).toBe("video/mp4");
+    expect(result.durationSeconds).toBeGreaterThan(expected - 0.3);
+    expect(result.durationSeconds).toBeLessThan(expected + 0.3);
+
+    const out = path.join(dir, "ugc.mp4");
+    await fs.writeFile(out, storage.files.get(result.storageKey!)!);
+    const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,width,height", "-of", "csv=p=0", out]);
+    expect(String(probe.stdout)).toContain("video,1280,720");
   }, 120_000);
 
   it("cuts a video that runs past the length cap", async () => {

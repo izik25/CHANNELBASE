@@ -12,11 +12,11 @@ GENERATE_SCRIPT     Episode → SCRIPTING → SCRIPT_REVIEW      (ScriptEngine, 
       ↓
 BREAKDOWN_EPISODE   → SCENE_BREAKDOWN                        (creates Scene+Shot rows, compiles DirectorSpec per scene)
       ↓
-GENERATE_IMAGE      → ASSET_GENERATION                       (one IMAGE asset per scene)
+GENERATE_IMAGE      → ASSET_GENERATION                       (one IMAGE asset per scene, two for a split screen)
       ↓
 GENERATE_VOICE      → VOICE_GENERATION                       (one VOICE asset per scene with dialogue/narration)
       ↓
-GENERATE_VIDEO      → VIDEO_GENERATION                        (one VIDEO asset per scene)
+GENERATE_VIDEO      → VIDEO_GENERATION                        (one VIDEO asset per ai_motion scene — at most one per video)
       ↓
 GENERATE_MUSIC      (still VIDEO_GENERATION)                  (one MUSIC asset for the episode)
       ↓
@@ -36,6 +36,36 @@ milestones, not per-substep granularity.
 `GENERATE_BRAND`, `GENERATE_CHARACTERS`, and `GENERATE_CONTENT_PLAN` also exist as standalone job
 types for future "regenerate this" actions, reusing the same channel-brain engines the initial
 build uses.
+
+## Visual formats (UGC-first)
+
+Generated video is the expensive part of a video, so most scenes are built from stills
+(`packages/shared/src/scene-format.ts`). Each scene has a `format`:
+
+- `talking_head`: the channel's on-camera creator talking to their phone camera (selfie framing);
+  assembled as the still with a gentle handheld drift.
+- `split_screen`: the creator on one half, the subject on the other (two square images, side by
+  side on a 16:9 frame, stacked on a vertical one, with a thin divider).
+- `broll`: a full-frame shot of the subject with a slow push-in.
+- `ai_motion`: a real generated clip (Seedance). At most `MOTION_SCENES_PER_VIDEO` (1) per video:
+  the breakdown step turns any extra into `broll` (`applyMotionBudget`). If the clip fails, assembly
+  animates its keyframe instead of failing the video.
+
+The channel's `ChannelSpec.productionStyle` holds the format mix the Channel Brain took from the
+creator's request (default: talking_head, split_screen, broll, ai_motion) and the recurring creator
+(`presenter`: description and gender); read it with `productionStyleOf()`, since specs saved
+before it existed don't have one. The script engine picks a format per scene from that mix. The
+creator's face stays the same across scenes and videos: the image stage draws a reference portrait
+once per channel (Asset `presenter:<channelId>:<hash>`) and passes it to gpt-image-2 as a reference
+image (`images.edit`, high input fidelity) for every scene that shows them.
+
+Hebrew channels: the script engine adds native spoken-Hebrew rules (`hebrewSpeechRules` in
+`packages/shared/src/language.ts`): everyday Israeli Hebrew, no formal or translated phrasing,
+consistent grammatical gender, numbers as words. The OpenAI TTS gets Israeli-accent instructions, and
+creator scenes are voiced as a creator talking to camera, in a voice matching the presenter's gender.
+
+Scene specs and scripts stored before formats existed parse as `ai_motion`, so in-flight episodes
+keep working (with the motion budget applied on a new breakdown).
 
 ## Autopilot
 

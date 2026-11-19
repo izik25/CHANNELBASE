@@ -1,4 +1,10 @@
-import type { BrandBible, CharacterDraft, DirectorSpec, GenerationRequest, LocationDraft, ThumbnailSpec } from "@channelbase/shared";
+import { sceneFormatOf, type BrandBible, type CharacterDraft, type DirectorSpec, type GenerationRequest, type LocationDraft, type Presenter, type ThumbnailSpec } from "@channelbase/shared";
+
+/** Which image of a scene: the main one, or a split screen's second panel. */
+export type ScenePanel = "primary" | "secondary";
+
+/** What makes a frame read as creator-made (UGC) rather than produced. */
+const UGC_LOOK = "Authentic creator-made look, as if filmed on a modern smartphone: natural light, real everyday setting, slight depth of field, no studio polish, no text or captions in the image.";
 
 /**
  * Turns provider-agnostic structured context (ChannelSpec/BrandBible/
@@ -18,25 +24,57 @@ export class PromptCompiler {
     return `${location.visualPrompt} Consistent with brand background style: ${brand.style.backgroundStyle ?? brand.style.illustrationStyle}.`;
   }
 
+  /**
+   * One image of a scene, framed for its format: a selfie-style frame of the creator
+   * (talking_head), the two panels of a split screen (square, to be cropped to half the frame),
+   * or a full-frame shot of the subject (broll, and the keyframe of an ai_motion clip).
+   * `hasPresenterReference` says the creator's reference photo is attached, so the prompt points
+   * at it instead of re-describing a face the model would draw differently each time.
+   */
   compileSceneImageRequest(params: {
     directorSpec: DirectorSpec;
     brand: BrandBible;
     idempotencyKey: string;
+    panel?: ScenePanel;
+    hasPresenterReference?: boolean;
   }): GenerationRequest {
     const { directorSpec: d, brand, idempotencyKey } = params;
+    const format = sceneFormatOf(d);
+    const panel = params.panel ?? "primary";
+    const style = `${d.visualStyle}, ${brand.style.illustrationStyle}.`;
     const characterFragments = d.characters.map((c) => `${c.name}: ${c.visualPrompt}`).join(". ");
     const locationFragment = d.location ? `Setting: ${d.location.visualPrompt}.` : "";
-    const prompt = [
-      `${d.visualStyle}, ${brand.style.illustrationStyle}.`,
-      characterFragments,
-      locationFragment,
-      `Action: ${d.action}.`,
-      `Camera: ${d.camera.shotType} shot, ${d.camera.movement} movement, ${d.camera.framing} framing.`,
-      `Lighting: ${d.lighting}. Mood: ${d.mood}.`,
-      ...brand.style.compositionRules,
-    ]
-      .filter(Boolean)
-      .join(" ");
+    const presenter = d.presenter ? presenterFragment(d.presenter, params.hasPresenterReference ?? false) : "";
+    const square = format === "split_screen";
+
+    let parts: string[];
+    if (format === "split_screen" && panel === "secondary") {
+      parts = [style, `Close, clear shot of: ${d.secondaryVisual ?? d.action}.`, "The subject fills a square frame, centered, nothing important near the edges.", `Mood: ${d.mood}.`, UGC_LOOK];
+    } else if (format === "talking_head" || format === "split_screen") {
+      parts = [
+        style,
+        format === "talking_head"
+          ? "Selfie video frame: a creator holding their phone at arm's length, talking straight into the lens, eye contact with the viewer, head and shoulders in frame."
+          : "A creator in a medium close-up reacting and talking to the camera, centered in a square frame with room above the head.",
+        presenter,
+        d.visual ? `In this moment: ${d.visual}.` : `In this moment: ${d.action}.`,
+        locationFragment,
+        `Expression and mood: ${d.emotion}, ${d.mood}.`,
+        UGC_LOOK,
+      ];
+    } else {
+      parts = [
+        style,
+        characterFragments,
+        locationFragment,
+        d.visual ? `Shot: ${d.visual}.` : "",
+        `Action: ${d.action}.`,
+        `Camera: ${d.camera.shotType} shot, ${d.camera.movement} movement, ${d.camera.framing} framing.`,
+        `Lighting: ${d.lighting}. Mood: ${d.mood}.`,
+        ...brand.style.compositionRules,
+      ];
+    }
+    const prompt = parts.filter(Boolean).join(" ");
 
     const negativePrompt = [
       ...d.negativeInstructions,
@@ -53,9 +91,9 @@ export class PromptCompiler {
       negativePrompt,
       referenceImageKeys: [],
       style: brand.style.illustrationStyle,
-      width: 1920,
-      height: 1080,
-      metadata: { sceneId: d.sceneId, shotId: d.shotId },
+      width: square ? 1024 : 1920,
+      height: square ? 1024 : 1080,
+      metadata: { sceneId: d.sceneId, shotId: d.shotId, format, panel },
       idempotencyKey,
     };
   }
@@ -80,6 +118,27 @@ export class PromptCompiler {
       style: brand.style.illustrationStyle,
       durationSeconds: d.durationSeconds,
       metadata: { sceneId: d.sceneId, shotId: d.shotId, directorSpec: d },
+      idempotencyKey,
+    };
+  }
+
+  /** The channel creator's reference portrait: drawn once, then attached to every scene that shows them. */
+  compilePresenterReferenceRequest(params: { presenter: Presenter; brand: BrandBible; idempotencyKey: string }): GenerationRequest {
+    const { presenter, brand, idempotencyKey } = params;
+    return {
+      assetType: "IMAGE",
+      prompt: [
+        `${brand.style.illustrationStyle}.`,
+        `Portrait of the channel's on-camera creator: ${presenter.description}.`,
+        "Head and shoulders, facing the camera, friendly natural expression, even soft light, plain uncluttered background, face clearly visible.",
+        UGC_LOOK,
+      ].join(" "),
+      negativePrompt: brand.doNotUseRules.join(", "),
+      referenceImageKeys: [],
+      style: brand.style.illustrationStyle,
+      width: 1024,
+      height: 1024,
+      metadata: { presenter: true },
       idempotencyKey,
     };
   }
@@ -148,4 +207,10 @@ export class PromptCompiler {
       idempotencyKey,
     };
   }
+}
+
+function presenterFragment(presenter: Presenter, hasReference: boolean): string {
+  return hasReference
+    ? `The creator is exactly the person in the reference image: same face, hair, age and build (${presenter.description}).`
+    : `The creator: ${presenter.description}.`;
 }

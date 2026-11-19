@@ -1,8 +1,11 @@
 import { z } from "zod";
+import { sceneFormatSchema } from "./scene-format.js";
 
 export const sceneDraftSchema = z.object({
   sceneNumber: z.number().int().positive(),
   durationEstimateSeconds: z.number().int().positive(),
+  /** How the scene is shown (see scene-format.ts). Scripts written before formats existed were all motion. */
+  format: sceneFormatSchema.default("ai_motion"),
   locationName: z.string().min(1),
   characterNames: z.array(z.string()).default([]),
   purpose: z.string().min(1),
@@ -17,6 +20,8 @@ export const sceneDraftSchema = z.object({
   narration: z.string().optional(),
   emotion: z.string().min(1),
   visualDescription: z.string().min(1),
+  /** split_screen only: what the second panel shows (the thing the creator talks about). */
+  secondaryVisualDescription: z.string().optional(),
   transition: z.string().default("cut"),
   continuityNotes: z.string().optional(),
 });

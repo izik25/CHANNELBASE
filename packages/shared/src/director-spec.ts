@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { presenterSchema, sceneFormatSchema } from "./scene-format.js";
 
 /**
  * DirectorSpec is the internal, provider-agnostic "universal media-generation
@@ -11,6 +12,14 @@ export const directorSpecSchema = z.object({
   sceneId: z.string(),
   shotId: z.string().optional(),
   durationSeconds: z.number().positive(),
+  /** How the scene is shown. Specs compiled before formats existed were all real motion. */
+  format: sceneFormatSchema.default("ai_motion"),
+  /** The channel's on-camera creator, for talking_head / split_screen scenes. */
+  presenter: presenterSchema.optional(),
+  /** What the frame shows, from the script (for split_screen: the creator's panel). */
+  visual: z.string().optional(),
+  /** split_screen only: what the second panel shows. */
+  secondaryVisual: z.string().optional(),
   characters: z.array(
     z.object({
       characterId: z.string(),

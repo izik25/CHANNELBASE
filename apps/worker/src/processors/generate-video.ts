@@ -1,5 +1,5 @@
 import { prisma } from "@channelbase/database";
-import type { DirectorSpec } from "@channelbase/shared";
+import { sceneFormatOf, type DirectorSpec } from "@channelbase/shared";
 import { createLogger } from "@channelbase/logger";
 import { markCompleted, markFailedOrRetry, markRunning, enqueueNext } from "../lib/job-run.js";
 import { publishEpisodeProgress } from "../lib/pubsub.js";
@@ -33,14 +33,16 @@ export async function processGenerateVideo(payload: GenerateVideoPayload): Promi
     await publishEpisodeProgress({ episodeId, status: "VIDEO_GENERATION", progress: 62, message: "Generating scene motion", timestamp: new Date().toISOString() });
 
     const scenes = await prisma.scene.findMany({ where: { episodeId }, orderBy: { sceneNumber: "asc" } });
-    // Scenes are independent, and a real clip takes several minutes, so they render side by side.
-    const results = await mapWithConcurrency(scenes.filter((s) => s.directorSpec), 4, (scene) =>
+    // Only ai_motion scenes are generated as video (the expensive part); the rest are animated
+    // from their stills at assembly. A real clip takes minutes, so they render side by side.
+    const motionScenes = scenes.filter((s) => s.directorSpec && sceneFormatOf(s.directorSpec as unknown as DirectorSpec) === "ai_motion");
+    const results = await mapWithConcurrency(motionScenes, 4, (scene) =>
       generateSceneVideoAsset({ channelId: episode.channelId, episodeId, sceneId: scene.id, directorSpec: scene.directorSpec as unknown as DirectorSpec }),
     );
     const failures = results.filter((asset) => asset.status === "FAILED").length;
 
-    log.info({ episodeId, sceneCount: scenes.length, failures }, "scene video generation pass complete");
-    await markCompleted(jobRunId, { sceneCount: scenes.length, failures });
+    log.info({ episodeId, sceneCount: scenes.length, motionScenes: motionScenes.length, failures }, "scene video generation pass complete");
+    await markCompleted(jobRunId, { sceneCount: scenes.length, motionScenes: motionScenes.length, failures });
     await enqueueNext("GENERATE_MUSIC", { episodeId, channelId: episode.channelId });
   } catch (err) {
     log.error({ err, episodeId }, "video generation stage failed");

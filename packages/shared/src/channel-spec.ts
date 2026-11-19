@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_PRODUCTION_STYLE, productionStyleSchema } from "./scene-format.js";
 
 /**
  * ChannelSpec is the structured, machine-actionable representation of "what
@@ -128,6 +129,8 @@ export const channelSpecSchema = z.object({
   contentPillars: z.array(z.string()).min(1),
   safetyRules: z.array(safetyRuleSchema).default([]),
   productionRules: productionRulesSchema,
+  /** How videos look: the mix of visual formats and the on-camera creator. Read it with productionStyleOf(). */
+  productionStyle: productionStyleSchema.default(DEFAULT_PRODUCTION_STYLE),
 });
 export type ChannelSpec = z.infer<typeof channelSpecSchema>;
 

@@ -1,4 +1,4 @@
-import type { CharacterDraft, DirectorSpec, LocationDraft, SceneDraft } from "@channelbase/shared";
+import { formatShowsPresenter, type CharacterDraft, type DirectorSpec, type LocationDraft, type Presenter, type SceneDraft } from "@channelbase/shared";
 
 /**
  * Deterministically compiles a script Scene into a DirectorSpec by resolving
@@ -17,6 +17,8 @@ export class DirectorEngine {
     characters: Array<Pick<CharacterDraft, "name" | "visualPrompt" | "negativePrompt"> & { id: string }>;
     location?: (Pick<LocationDraft, "name" | "visualPrompt" | "negativePrompt"> & { id: string }) | undefined;
     visualStyle: string;
+    /** The channel's on-camera creator; attached to scenes whose format shows them. */
+    presenter?: Presenter;
     globalNegativeInstructions?: string[];
     continuityConstraints?: string[];
   }): DirectorSpec {
@@ -27,6 +29,10 @@ export class DirectorEngine {
       sceneId: params.sceneId,
       shotId: params.shotId,
       durationSeconds: scene.durationEstimateSeconds,
+      format: scene.format,
+      presenter: formatShowsPresenter(scene.format) ? params.presenter : undefined,
+      visual: scene.visualDescription,
+      secondaryVisual: scene.format === "split_screen" ? scene.secondaryVisualDescription : undefined,
       characters: sceneCharacters.map((c) => ({
         characterId: c.id,
         name: c.name,
@@ -59,6 +65,8 @@ export class DirectorEngine {
 }
 
 function inferCamera(scene: SceneDraft): DirectorSpec["camera"] {
+  if (scene.format === "talking_head") return { shotType: "medium close-up, selfie", movement: "handheld", framing: "creator centered, eye level" };
+  if (scene.format === "split_screen") return { shotType: "medium close-up", movement: "handheld", framing: "creator centered in their panel" };
   const isDialogueHeavy = scene.dialogue.length >= 2;
   return {
     shotType: isDialogueHeavy ? "medium" : "wide",

@@ -1,6 +1,6 @@
 import { prisma } from "@channelbase/database";
 import { DirectorEngine } from "@channelbase/channel-brain";
-import type { BrandBible, EpisodeScript } from "@channelbase/shared";
+import { applyMotionBudget, productionStyleOf, sceneDraftSchema, type BrandBible, type ChannelSpec, type EpisodeScript } from "@channelbase/shared";
 import { createLogger } from "@channelbase/logger";
 import { markCompleted, markFailedOrRetry, markRunning, enqueueNext } from "../lib/job-run.js";
 import { publishEpisodeProgress } from "../lib/pubsub.js";
@@ -32,14 +32,19 @@ export async function processBreakdownEpisode(payload: BreakdownEpisodePayload):
     // the (episodeId, sceneNumber) unique constraint.
     await prisma.scene.deleteMany({ where: { episodeId } });
 
-    const [brandRow, characters, locations] = await Promise.all([
+    const [specRow, brandRow, characters, locations] = await Promise.all([
+      prisma.channelSpecVersion.findFirst({ where: { channelId: episode.channelId }, orderBy: { version: "desc" } }),
       prisma.brandBible.findFirst({ where: { channelId: episode.channelId }, orderBy: { version: "desc" } }),
       prisma.character.findMany({ where: { channelId: episode.channelId, deletedAt: null } }),
       prisma.location.findMany({ where: { world: { channelId: episode.channelId } } }),
     ]);
     const brand = brandRow?.data as unknown as BrandBible | undefined;
+    const style = productionStyleOf((specRow?.spec ?? {}) as unknown as Partial<ChannelSpec>);
+    // Real AI motion is the expensive part of a video: only the budgeted scenes keep it.
+    // Parsing fills in defaults for scripts written before scenes had a format.
+    const sceneDrafts = applyMotionBudget(script.scenes.map((scene) => sceneDraftSchema.parse(scene)), style.formats);
 
-    for (const sceneDraft of script.scenes) {
+    for (const sceneDraft of sceneDrafts) {
       const location = locations.find((l) => l.name === sceneDraft.locationName);
       const scene = await prisma.scene.create({
         data: {
@@ -73,6 +78,7 @@ export async function processBreakdownEpisode(payload: BreakdownEpisodePayload):
         characters: sceneCharacters,
         location: location ? { id: location.id, name: location.name, visualPrompt: location.visualPrompt, negativePrompt: location.negativePrompt } : undefined,
         visualStyle: brand?.style.illustrationStyle ?? "clean modern illustration",
+        presenter: style.presenter,
       });
 
       await prisma.scene.update({ where: { id: scene.id }, data: { directorSpec: directorSpec as never } });

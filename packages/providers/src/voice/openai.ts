@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { createLogger } from "@channelbase/logger";
-import type { GenerationResult } from "@channelbase/shared";
+import { isHebrewLanguage, type GenerationResult } from "@channelbase/shared";
 import type { GenerateSpeechRequest, StorageProvider, VoiceProfile, VoiceProvider } from "../interfaces.js";
 
 const log = createLogger("provider:voice:openai");
@@ -44,7 +44,12 @@ export class OpenAIVoiceProvider implements VoiceProvider {
   async generateSpeech(request: GenerateSpeechRequest): Promise<GenerationResult> {
     const voice = VOICES.some((v) => v.voiceId === request.voiceId) ? request.voiceId : DEFAULT_VOICE;
     const instructions = [
-      "Narrate like an engaging YouTube video host: clear, warm, natural pacing.",
+      request.delivery === "creator"
+        ? "Talk like a real content creator speaking to their phone camera: conversational, energetic, authentic and personal, natural rhythm with small pauses — never like a radio announcer or a commercial."
+        : "Narrate like an engaging YouTube video host: clear, warm, natural pacing.",
+      isHebrewLanguage(request.language)
+        ? "Speak native, fluent Israeli Hebrew with a natural Israeli accent: correct Hebrew stress (usually on the last syllable), Israeli R, everyday Israeli intonation. Never an American or foreign accent. Read English loanwords the way Israelis say them."
+        : "",
       request.emotion ? `Emotion for this line: ${request.emotion}.` : "",
     ]
       .filter(Boolean)

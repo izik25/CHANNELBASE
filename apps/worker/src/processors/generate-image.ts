@@ -1,9 +1,9 @@
 import { prisma } from "@channelbase/database";
-import type { BrandBible, DirectorSpec } from "@channelbase/shared";
+import { formatShowsPresenter, sceneFormatOf, type BrandBible, type DirectorSpec } from "@channelbase/shared";
 import { createLogger } from "@channelbase/logger";
 import { markCompleted, markFailedOrRetry, markRunning, enqueueNext } from "../lib/job-run.js";
 import { publishEpisodeProgress } from "../lib/pubsub.js";
-import { generateSceneImageAsset } from "../services/asset-generation.js";
+import { ensurePresenterReference, generateSceneImageAsset } from "../services/asset-generation.js";
 import { mapWithConcurrency } from "../lib/concurrency.js";
 
 const log = createLogger("worker:generate-image");
@@ -30,6 +30,7 @@ export async function processGenerateImage(payload: GenerateImagePayload): Promi
         sceneId: asset.sceneId,
         directorSpec: asset.scene.directorSpec as unknown as DirectorSpec,
         brand: (await currentBrand(asset.channelId))!,
+        panel: asset.idempotencyKey?.startsWith("image-b:") ? "secondary" : "primary",
         force: true,
       });
       await markCompleted(jobRunId, { regenerated: asset.id });
@@ -44,9 +45,18 @@ export async function processGenerateImage(payload: GenerateImagePayload): Promi
     if (!brand) throw new Error("Channel has no BrandBible — cannot generate on-brand images.");
 
     const scenes = await prisma.scene.findMany({ where: { episodeId }, orderBy: { sceneNumber: "asc" } });
-    // Scenes are independent, and real image generation takes ~1 minute each.
-    const results = await mapWithConcurrency(scenes.filter((s) => s.directorSpec), 4, (scene) =>
-      generateSceneImageAsset({ channelId: episode.channelId, episodeId, sceneId: scene.id, directorSpec: scene.directorSpec as unknown as DirectorSpec, brand }),
+    const specs = scenes.filter((s) => s.directorSpec).map((s) => ({ sceneId: s.id, spec: s.directorSpec as unknown as DirectorSpec }));
+
+    // The creator's reference portrait first, once, so the scenes drawn in parallel all use it.
+    const presenter = specs.find(({ spec }) => spec.presenter && formatShowsPresenter(sceneFormatOf(spec)))?.spec.presenter;
+    if (presenter) await ensurePresenterReference({ channelId: episode.channelId, episodeId, presenter, brand });
+
+    // One image per scene, two for a split screen. They're independent, and each takes ~1 minute.
+    const jobs = specs.flatMap(({ sceneId, spec }) =>
+      sceneFormatOf(spec) === "split_screen" ? [{ sceneId, spec, panel: "primary" as const }, { sceneId, spec, panel: "secondary" as const }] : [{ sceneId, spec, panel: "primary" as const }],
+    );
+    const results = await mapWithConcurrency(jobs, 4, ({ sceneId, spec, panel }) =>
+      generateSceneImageAsset({ channelId: episode.channelId, episodeId, sceneId, directorSpec: spec, brand, panel }),
     );
     const failures = results.filter((asset) => asset.status === "FAILED").length;
 

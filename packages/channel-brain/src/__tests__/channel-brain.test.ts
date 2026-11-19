@@ -31,6 +31,7 @@ describe("QualityEngine", () => {
       {
         sceneNumber: 1,
         durationEstimateSeconds: 60,
+        format: "broll",
         locationName: "Backyard",
         characterNames: ["Nova"],
         purpose: "intro",

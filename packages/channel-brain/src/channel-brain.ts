@@ -41,7 +41,26 @@ style, a content strategy with concrete content pillars and a publishing cadence
 request, and safety/production rules appropriate to the target audience (e.g. strict rules for
 young children). Set contentStrategy.episodesPerWeek and shortsPerWeek to match what the user asked
 for if they specified frequency; otherwise choose a sustainable default (2-3 long videos/week, 3-5
-shorts/week).`;
+shorts/week).
+
+productionStyle — how the videos look. Videos are UGC-first: a recurring creator talking to the
+phone camera (talking_head), split screens with the creator on one half and the subject on the
+other (split_screen), and full-frame shots of the subject (broll). Real moving AI footage
+(ai_motion) is expensive and only ever one short shot per video. Set productionStyle.formats from
+what the user asked for, most used first: honor explicit requests ("UGC", "split screen", "talking
+to camera", "no face", "cinematic", "animated"); without one, use ["talking_head", "split_screen",
+"broll", "ai_motion"]. Leave out talking_head and split_screen only if the user wants no on-camera
+person (e.g. a faceless channel, or a cartoon-characters channel), and leave out ai_motion if they
+want a simple, low-key look. Whenever talking_head or split_screen is used, describe
+productionStyle.presenter: ONE concrete recurring creator who fits the audience and country (age,
+looks, hair, clothing, the room they film in), and their gender. With an on-camera creator, make
+visualStyle (illustrationStyle included) photorealistic smartphone footage unless the user asked for
+an animated or illustrated look. Put any specific look the user asked for in productionStyle.notes.
+
+Language: set identity.language to the ISO 639-1 code of the language the channel speaks — the
+language the user wrote in unless they asked for another (Hebrew = "he", with countryTarget "IL").
+For a Hebrew channel, the presenter is Israeli and everything about the channel should feel
+native to Israel, not translated.`;
 
     const spec = await this.llm.generateStructured({
       systemPrompt: SYSTEM_PROMPT,

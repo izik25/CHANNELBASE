@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import OpenAI, { toFile } from "openai";
 import { createLogger } from "@channelbase/logger";
 import type { GenerationResult } from "@channelbase/shared";
 import type { ImageGenerationRequest, ImageProvider, ReferenceSheetRequest, StorageProvider } from "../interfaces.js";
@@ -14,6 +14,18 @@ const REFERENCE_FRAMING: Record<string, string> = {
 };
 
 type SupportedSize = "1024x1024" | "1024x1536" | "1536x1024";
+
+const MAX_REFERENCE_IMAGES = 4;
+
+function extensionOf(key: string): string {
+  const match = /\.(png|jpe?g|webp)$/i.exec(key);
+  return match ? `.${match[1]!.toLowerCase()}` : ".png";
+}
+
+function mimeOf(key: string): string {
+  const ext = extensionOf(key);
+  return ext === ".webp" ? "image/webp" : ext === ".png" ? "image/png" : "image/jpeg";
+}
 
 /**
  * Real image adapter using OpenAI's gpt-image-1 model.
@@ -49,7 +61,20 @@ export class OpenAIImageProvider implements ImageProvider {
     const size = this.nearestSupportedSize(request.width, request.height);
     const prompt = [request.prompt, request.negativePrompt ? `Avoid: ${request.negativePrompt}` : ""].filter(Boolean).join("\n");
 
-    const response = await this.client.images.generate({ model: this.model, prompt, size, n: 1, quality: this.quality });
+    // With reference images (e.g. the channel's on-camera creator) the image is drawn from them,
+    // so the same face shows up in every scene.
+    const references = request.referenceImageKeys?.slice(0, MAX_REFERENCE_IMAGES) ?? [];
+    const response = references.length
+      ? await this.client.images.edit({
+          model: this.model,
+          image: await Promise.all(references.map(async (key, i) => toFile(await this.storage.get(key), `reference-${i}${extensionOf(key)}`, { type: mimeOf(key) }))),
+          prompt,
+          size,
+          n: 1,
+          quality: this.quality,
+          input_fidelity: "high",
+        })
+      : await this.client.images.generate({ model: this.model, prompt, size, n: 1, quality: this.quality });
     const b64 = response.data?.[0]?.b64_json;
     if (!b64) throw new Error("OpenAI image generation returned no image data.");
 
@@ -58,7 +83,7 @@ export class OpenAIImageProvider implements ImageProvider {
     const { url } = await this.storage.upload({ key, body: buffer, contentType: "image/png" });
     const [width, height] = size.split("x").map(Number);
 
-    log.info({ key, size }, "generated image via OpenAI");
+    log.info({ key, size, references: references.length }, "generated image via OpenAI");
     return { status: "READY", storageKey: key, url, width, height, mimeType: "image/png", costUsd: 0, metadata: { model: this.model, prompt: request.prompt } };
   }
 

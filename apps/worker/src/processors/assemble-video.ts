@@ -1,11 +1,13 @@
 import { prisma } from "@channelbase/database";
 import { MediaComposer, sceneDurationSeconds, type SceneClip } from "@channelbase/production";
 import { env } from "@channelbase/config";
-import { MAX_VIDEO_SECONDS } from "@channelbase/shared";
+import { MAX_VIDEO_SECONDS, sceneFormatOf, type DirectorSpec } from "@channelbase/shared";
+import type { Asset } from "@channelbase/database";
 import { createLogger } from "@channelbase/logger";
 import { markCompleted, markFailedOrRetry, markRunning, enqueueNext } from "../lib/job-run.js";
 import { publishEpisodeProgress } from "../lib/pubsub.js";
 import { storage } from "../lib/provider-router.js";
+import { sceneImageKey } from "../services/asset-generation.js";
 
 const log = createLogger("worker:assemble-video");
 // A placeholder "final video" is only acceptable when the whole pipeline runs on mocks (local dev).
@@ -36,32 +38,47 @@ export async function processAssembleVideo(payload: AssembleVideoPayload): Promi
     await publishEpisodeProgress({ episodeId, status: "ASSEMBLY", progress: 80, message: "Assembling the final cut", timestamp: new Date().toISOString() });
 
     const scenes = await prisma.scene.findMany({ where: { episodeId }, orderBy: { sceneNumber: "asc" } });
-    const [videoAssets, voiceAssets, musicAsset, logoAsset] = await Promise.all([
+    const [videoAssets, imageAssets, voiceAssets, musicAsset, logoAsset] = await Promise.all([
       prisma.asset.findMany({ where: { episodeId, type: "VIDEO", status: "READY" } }),
+      prisma.asset.findMany({ where: { episodeId, type: "IMAGE", status: "READY" } }),
       prisma.asset.findMany({ where: { episodeId, type: "VOICE", status: "READY" } }),
       prisma.asset.findFirst({ where: { episodeId, type: "MUSIC", status: "READY" } }),
       prisma.asset.findFirst({ where: { channelId: episode.channelId, type: "LOGO", status: "READY" }, orderBy: { createdAt: "desc" } }),
     ]);
 
-    // Every scene carries part of the story, so a scene without its clip fails the episode
+    const playable = (a: Asset | undefined) => (a?.storageKey && a.mimeType ? { storageKey: a.storageKey, mimeType: a.mimeType, durationSeconds: a.durationSeconds ?? undefined } : undefined);
+    const visualOf = (scene: (typeof scenes)[number]): Omit<SceneClip, "voice"> | undefined => {
+      const format = sceneFormatOf((scene.directorSpec ?? {}) as DirectorSpec);
+      const image = playable(imageAssets.find((a) => a.idempotencyKey === sceneImageKey(scene.id)));
+      if (format === "ai_motion") {
+        const video = playable(videoAssets.find((a) => a.sceneId === scene.id));
+        if (video) return { ...video, durationSeconds: video.durationSeconds ?? scene.durationEstimateSeconds, layout: "clip" };
+        // A failed motion clip falls back to its keyframe, animated, rather than failing the video.
+        if (image) log.warn({ episodeId, sceneId: scene.id }, "no motion clip for this scene; using its keyframe instead");
+        return image ? { ...image, layout: "still", motion: "push" } : undefined;
+      }
+      if (!image) return undefined;
+      if (format === "split_screen") {
+        const second = playable(imageAssets.find((a) => a.idempotencyKey === sceneImageKey(scene.id, "secondary")));
+        return second ? { ...image, layout: "split", second } : { ...image, layout: "still", motion: "handheld" };
+      }
+      return { ...image, layout: "still", motion: format === "talking_head" ? "handheld" : "push" };
+    };
+
+    // Every scene carries part of the story, so a scene without its visual fails the episode
     // (retrying production is free) instead of silently dropping that part of the narration.
-    const missing = scenes.filter((scene) => !videoAssets.some((a) => a.sceneId === scene.id && a.storageKey && a.mimeType));
+    const visuals = scenes.map(visualOf);
+    const missing = scenes.filter((_, i) => !visuals[i]);
     if (scenes.length === 0 || missing.length > 0) {
       throw new Error(
-        scenes.length === 0 ? "The episode has no scenes to assemble." : `Video generation failed for scene${missing.length > 1 ? "s" : ""} ${missing.map((s) => s.sceneNumber).join(", ")} — retry production.`,
+        scenes.length === 0 ? "The episode has no scenes to assemble." : `Visuals failed for scene${missing.length > 1 ? "s" : ""} ${missing.map((s) => s.sceneNumber).join(", ")} — retry production.`,
       );
     }
 
-    const clips: SceneClip[] = scenes.map((scene) => {
-      const video = videoAssets.find((a) => a.sceneId === scene.id)!;
-      const voice = voiceAssets.find((a) => a.sceneId === scene.id && a.storageKey && a.mimeType);
-      return {
-        storageKey: video.storageKey!,
-        mimeType: video.mimeType!,
-        durationSeconds: video.durationSeconds ?? scene.durationEstimateSeconds,
-        voice: voice ? { storageKey: voice.storageKey!, mimeType: voice.mimeType!, durationSeconds: voice.durationSeconds ?? undefined } : undefined,
-      };
-    });
+    const clips: SceneClip[] = scenes.map((scene, i) => ({
+      ...visuals[i]!,
+      voice: playable(voiceAssets.find((a) => a.sceneId === scene.id)),
+    }));
 
     // Subtitles follow the same per-scene timing the composer uses.
     let cursor = 0;

@@ -128,6 +128,10 @@ export interface GenerateSpeechRequest {
   text: string;
   voiceId: string;
   emotion?: string;
+  /** The channel's language (ISO 639-1), so the voice speaks it with a native accent. */
+  language?: string;
+  /** "creator": a person talking to their phone camera (UGC); "narrator": a voice-over host. */
+  delivery?: "creator" | "narrator";
   idempotencyKey: string;
 }
 

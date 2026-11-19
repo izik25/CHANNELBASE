@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { prisma } from "@channelbase/database";
-import { PromptCompiler, UsageRecorder } from "@channelbase/ai";
-import type { BrandBible, DirectorSpec } from "@channelbase/shared";
+import { PromptCompiler, UsageRecorder, type ScenePanel } from "@channelbase/ai";
+import { formatShowsPresenter, sceneFormatOf, type BrandBible, type DirectorSpec, type Presenter } from "@channelbase/shared";
 import { createLogger } from "@channelbase/logger";
 import { providerRouter } from "../lib/provider-router.js";
 
@@ -22,8 +23,65 @@ async function getChannelUserId(channelId: string): Promise<string> {
   return channel.userId;
 }
 
-export async function generateSceneImageAsset(params: { channelId: string; episodeId: string; sceneId: string; directorSpec: DirectorSpec; brand: BrandBible; force?: boolean }) {
-  const idempotencyKey = `image:${params.sceneId}`;
+/** A scene's images: the main one, and a split screen's second panel. */
+export function sceneImageKey(sceneId: string, panel: ScenePanel = "primary"): string {
+  return panel === "secondary" ? `image-b:${sceneId}` : `image:${sceneId}`;
+}
+
+/**
+ * The channel creator's reference portrait, drawn once and reused by every scene that shows
+ * them, so it's the same person across scenes and videos. Keyed by the description, so
+ * changing the creator draws a new one. Returns null if it couldn't be made (scenes then
+ * describe the creator in words instead).
+ */
+export async function ensurePresenterReference(params: { channelId: string; episodeId: string; presenter: Presenter; brand: BrandBible }): Promise<string | null> {
+  const digest = createHash("sha256").update(params.presenter.description).digest("hex").slice(0, 12);
+  const idempotencyKey = `presenter:${params.channelId}:${digest}`;
+  const existing = await findReadyAsset(idempotencyKey);
+  if (existing?.storageKey) return existing.storageKey;
+  const asset = await prisma.asset.upsert({
+    where: { idempotencyKey },
+    update: { status: "GENERATING", error: null },
+    create: { channelId: params.channelId, type: "IMAGE", status: "GENERATING", idempotencyKey },
+  });
+  try {
+    const request = promptCompiler.compilePresenterReferenceRequest({ presenter: params.presenter, brand: params.brand, idempotencyKey });
+    const routed = await providerRouter.generateImage({ prompt: request.prompt, negativePrompt: request.negativePrompt, width: request.width, height: request.height, idempotencyKey });
+    const userId = await getChannelUserId(params.channelId);
+    const { costUsd } = await usageRecorder.record({ userId, channelId: params.channelId, episodeId: params.episodeId, provider: routed.provider, operation: "generatePresenterReference", generatedImages: 1 });
+    const ready = await prisma.asset.update({
+      where: { id: asset.id },
+      data: {
+        status: routed.result.status,
+        provider: routed.provider,
+        storageKey: routed.result.storageKey,
+        url: routed.result.url,
+        width: routed.result.width,
+        height: routed.result.height,
+        mimeType: routed.result.mimeType,
+        generationPrompt: request.prompt,
+        cost: costUsd,
+      },
+    });
+    return ready.status === "READY" ? ready.storageKey : null;
+  } catch (err) {
+    log.error({ err, channelId: params.channelId }, "presenter reference generation failed; scenes describe the creator in words instead");
+    await prisma.asset.update({ where: { id: asset.id }, data: { status: "FAILED", error: err instanceof Error ? err.message : String(err) } });
+    return null;
+  }
+}
+
+export async function generateSceneImageAsset(params: {
+  channelId: string;
+  episodeId: string;
+  sceneId: string;
+  directorSpec: DirectorSpec;
+  brand: BrandBible;
+  panel?: ScenePanel;
+  force?: boolean;
+}) {
+  const panel = params.panel ?? "primary";
+  const idempotencyKey = sceneImageKey(params.sceneId, panel);
   const existing = params.force ? null : await findReadyAsset(idempotencyKey);
   if (existing) return existing;
   const asset = await prisma.asset.upsert({
@@ -33,8 +91,18 @@ export async function generateSceneImageAsset(params: { channelId: string; episo
   });
 
   try {
-    const request = promptCompiler.compileSceneImageRequest({ directorSpec: params.directorSpec, brand: params.brand, idempotencyKey });
-    const routed = await providerRouter.generateImage({ prompt: request.prompt, negativePrompt: request.negativePrompt, width: request.width, height: request.height, idempotencyKey });
+    const spec = params.directorSpec;
+    const showsPresenter = panel === "primary" && formatShowsPresenter(sceneFormatOf(spec)) && Boolean(spec.presenter);
+    const reference = showsPresenter ? await ensurePresenterReference({ channelId: params.channelId, episodeId: params.episodeId, presenter: spec.presenter!, brand: params.brand }) : null;
+    const request = promptCompiler.compileSceneImageRequest({ directorSpec: spec, brand: params.brand, idempotencyKey, panel, hasPresenterReference: Boolean(reference) });
+    const routed = await providerRouter.generateImage({
+      prompt: request.prompt,
+      negativePrompt: request.negativePrompt,
+      width: request.width,
+      height: request.height,
+      referenceImageKeys: reference ? [reference] : undefined,
+      idempotencyKey,
+    });
     const userId = await getChannelUserId(params.channelId);
     const { costUsd } = await usageRecorder.record({ userId, channelId: params.channelId, episodeId: params.episodeId, provider: routed.provider, operation: "generateImage", generatedImages: 1 });
 
@@ -54,7 +122,7 @@ export async function generateSceneImageAsset(params: { channelId: string; episo
       },
     });
   } catch (err) {
-    log.error({ err, sceneId: params.sceneId }, "scene image generation failed");
+    log.error({ err, sceneId: params.sceneId, panel }, "scene image generation failed");
     return prisma.asset.update({ where: { id: asset.id }, data: { status: "FAILED", error: err instanceof Error ? err.message : String(err) } });
   }
 }
@@ -75,7 +143,7 @@ export async function generateSceneVideoAsset(params: { channelId: string; episo
     // processors/generate-image.ts running before processors/generate-video.ts), so it
     // should already exist here. Mock/text-only providers simply ignore this field.
     const [sceneImage, sceneVoice] = await Promise.all([
-      prisma.asset.findFirst({ where: { sceneId: params.sceneId, type: "IMAGE", status: "READY" }, orderBy: { createdAt: "desc" } }),
+      prisma.asset.findFirst({ where: { idempotencyKey: sceneImageKey(params.sceneId), status: "READY" } }),
       prisma.asset.findFirst({ where: { sceneId: params.sceneId, type: "VOICE", status: "READY" }, orderBy: { createdAt: "desc" } }),
     ]);
     // Narration is generated first, so the clip can run as long as the scene actually lasts
@@ -118,7 +186,17 @@ export async function generateSceneVideoAsset(params: { channelId: string; episo
   }
 }
 
-export async function generateSceneVoiceAsset(params: { channelId: string; episodeId: string; sceneId: string; text: string; voiceId: string; force?: boolean }) {
+export async function generateSceneVoiceAsset(params: {
+  channelId: string;
+  episodeId: string;
+  sceneId: string;
+  text: string;
+  voiceId: string;
+  language?: string;
+  delivery?: "creator" | "narrator";
+  emotion?: string;
+  force?: boolean;
+}) {
   const idempotencyKey = `voice:${params.sceneId}`;
   if (!params.text.trim()) return null;
   const existing = params.force ? null : await findReadyAsset(idempotencyKey);
@@ -131,7 +209,14 @@ export async function generateSceneVoiceAsset(params: { channelId: string; episo
   });
 
   try {
-    const routed = await providerRouter.generateSpeech({ text: params.text, voiceId: params.voiceId, idempotencyKey });
+    const routed = await providerRouter.generateSpeech({
+      text: params.text,
+      voiceId: params.voiceId,
+      language: params.language,
+      delivery: params.delivery,
+      emotion: params.emotion,
+      idempotencyKey,
+    });
     const userId = await getChannelUserId(params.channelId);
     const { costUsd } = await usageRecorder.record({
       userId,
