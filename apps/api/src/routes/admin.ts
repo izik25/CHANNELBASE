@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "@channelbase/database";
-import { CostCalculator, getCostReport, getCostReportMonths, getMonthSpend, getSpendGuardConfig, getTrippedCaps, saveSpendGuardConfig } from "@channelbase/ai";
+import { CostCalculator, getAccountCapStatus, getCostReport, getCostReportMonths, getMonthSpend, getSpendGuardConfig, getTrippedCaps, saveSpendGuardConfig } from "@channelbase/ai";
 import { recordAuditLog } from "../lib/audit.js";
 import { emailConfigured } from "../lib/mailer.js";
 import { enqueueJob } from "../lib/queue.js";
@@ -16,7 +16,8 @@ const price = z.number().min(0).max(1000);
 const capSchema = z.number().positive().max(1_000_000).nullable();
 const spendGuardSchema = z.object({
   totalMonthlyCapUsd: capSchema,
-  perUserMonthlyCapUsd: capSchema,
+  planCapsUsd: z.record(z.string(), capSchema),
+  noPlanMonthlyCapUsd: capSchema,
   alertEmail: z.string().trim().email().nullable().or(z.literal("").transform(() => null)),
   prices: z.object({
     llmPer1kInputTokens: price,
@@ -206,21 +207,32 @@ export default async function adminRoutes(app: FastifyInstance) {
   /** The monthly spend safety cap: settings, this month's estimated spend, and which caps tripped. */
   app.get("/admin/spend-guard", async () => {
     const config = await getSpendGuardConfig();
-    const [{ totalUsd, byUser }, tripped] = await Promise.all([getMonthSpend(config.prices), getTrippedCaps()]);
+    const [{ totalUsd, byUser }, tripped, plans] = await Promise.all([
+      getMonthSpend(config.prices),
+      getTrippedCaps(),
+      prisma.plan.findMany({ where: { videosPerMonth: { gt: 0 } }, orderBy: { priceUsd: "asc" }, select: { id: true, name: true, priceUsd: true, videosPerMonth: true } }),
+    ]);
     const top = [...byUser.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20);
     const users = await prisma.user.findMany({ where: { id: { in: top.map(([id]) => id) } }, select: { id: true, email: true, role: true } });
     const userById = new Map(users.map((u) => [u.id, u]));
+    // Each account is held to its own plan's cap over its billing period, so that is what the table shows.
+    const accounts = await Promise.all(top.map(async ([id, monthUsd]) => ({ id, monthUsd, cap: await getAccountCapStatus(id, config) })));
     return {
       config,
+      plans: plans.map((p) => ({ ...p, priceUsd: Number(p.priceUsd) })),
       emailConfigured: emailConfigured(),
       month: {
         totalUsd,
-        users: top.map(([id, spentUsd]) => ({
+        users: accounts.map(({ id, monthUsd, cap }) => ({
           userId: id,
           email: userById.get(id)?.email ?? null,
           role: userById.get(id)?.role ?? null,
-          spentUsd,
-          blocked: config.perUserMonthlyCapUsd !== null && spentUsd >= config.perUserMonthlyCapUsd,
+          monthUsd,
+          planName: cap.planName,
+          periodStart: cap.since,
+          spentUsd: cap.spentUsd,
+          capUsd: cap.capUsd,
+          blocked: cap.blocked,
         })),
       },
       totalBlocked: config.totalMonthlyCapUsd !== null && totalUsd >= config.totalMonthlyCapUsd,

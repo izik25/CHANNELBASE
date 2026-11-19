@@ -78,9 +78,13 @@ scheduler against a real, disposable Postgres schema (see its header for how).
 
 ## Spend safety cap (admin)
 
-The admin panel's "Safety cap" tab sets two optional monthly caps on estimated provider spend
-(calendar month, UTC): a total for the whole platform and one per account
-(`packages/ai/src/spend-guard.ts`, stored in `PlatformSetting["spend-guard"]`). Spend is computed
+The admin panel's "Safety cap" tab sets optional caps on estimated provider spend
+(`packages/ai/src/spend-guard.ts`, stored in `PlatformSetting["spend-guard"]`): a total for the
+whole platform per calendar month (UTC); a cap per account **by plan**, counted over that account's
+own billing period (plans include different numbers of videos, so one number for everyone doesn't
+fit); and one for accounts without a plan (free channel builds, admins testing autopilot), per
+calendar month. Settings saved before caps were per plan carry their single per-account cap over
+to every plan until re-saved. Spend is computed
 from the units every provider call recorded in `UsageEvent` (tokens, images, seconds of video,
 voice and music) times the admin's unit prices, so correcting a price after reading the real
 OpenAI/Replicate bills corrects the month's numbers at once.
@@ -94,7 +98,7 @@ When a cap is reached, nothing new that costs money starts: autopilot starts and
 Start/Retry button, channel builds and logo drafts (`503 PRODUCTION_PAUSED`; customers only see
 "paused for a short while", and an autopilot channel shows ON_HOLD). Work already in production
 finishes. An admin's own clicks are never blocked; autopilot is, for everyone. The first trip of
-each cap in a month writes an AuditLog entry (`spend_guard.total_cap` / `spend_guard.user_cap`),
+each cap in a month writes an AuditLog entry (`spend_guard.total_cap`, once a month / `spend_guard.user_cap`, once per account per billing period),
 shows a banner in the admin panel and emails the alert address (or every admin) when
 `RESEND_API_KEY` is set.
 

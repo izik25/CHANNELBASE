@@ -28,7 +28,7 @@ const enabled = Boolean(DB_URL) && process.env.DATABASE_URL === DB_URL;
 describe.skipIf(!enabled)("autopilot scheduler (integration)", async () => {
   const { prisma } = await import("@channelbase/database");
   const { runAutopilotTick } = await import("../scheduler.js");
-  const { getAutopilotStatus, saveSpendGuardConfig, getSpendGuardConfig, getMonthSpend, DEFAULT_SPEND_GUARD_CONFIG } = await import("@channelbase/ai");
+  const { getAutopilotStatus, saveSpendGuardConfig, getSpendGuardConfig, getMonthSpend, checkSpendGuard, DEFAULT_SPEND_GUARD_CONFIG } = await import("@channelbase/ai");
   const { withLLMUsage, reportLLMUsage } = await import("@channelbase/providers");
   const { recordJobLLMUsage } = await import("../../lib/llm-usage.js");
 
@@ -44,9 +44,11 @@ describe.skipIf(!enabled)("autopilot scheduler (integration)", async () => {
   async function setup(opts: { plan?: number; youtube?: boolean; ideas?: number; role?: "USER" | "ADMIN"; periodStart?: Date } = {}) {
     const user = await prisma.user.create({ data: { email: `u${Math.random()}@test.local`, name: "Test", role: opts.role ?? "USER" } });
     const channel = await prisma.channel.create({ data: { userId: user.id, name: "Test channel", status: "ACTIVE" } });
+    let planId: string | null = null;
     if (opts.plan) {
       const plan = await prisma.plan.create({ data: { name: `Plan ${Math.random()}`, priceUsd: 35, creditsPerMonth: 1000, videosPerMonth: opts.plan } });
       const start = opts.periodStart ?? new Date(now.getTime() - 60_000);
+      planId = plan.id;
       await prisma.subscription.create({ data: { userId: user.id, planId: plan.id, status: "ACTIVE", currentPeriodStart: start, currentPeriodEnd: new Date(start.getTime() + 28 * DAY) } });
     }
     if (opts.youtube) {
@@ -60,7 +62,7 @@ describe.skipIf(!enabled)("autopilot scheduler (integration)", async () => {
         data: { contentPlanId: plan.id, titleIdea: `Idea ${i + 1}`, concept: "c", contentPillar: "p", format: "SHORT", targetDurationSeconds: 45, hook: "h", targetPublishDate: new Date(now.getTime() + i * DAY) },
       });
     }
-    return { user, channel };
+    return { user, channel, planId };
   }
 
   const jobs = (name: string) => queued.filter((j) => j.name === name);
@@ -231,9 +233,9 @@ describe.skipIf(!enabled)("autopilot scheduler (integration)", async () => {
       expect(byUser.get(user.id)).toBeCloseTo(11);
     });
 
-    it("stops autopilot at the per-account cap, alerts once, and shows the channel as on hold", async () => {
-      const { user, channel } = await setup({ plan: 4, youtube: true });
-      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, perUserMonthlyCapUsd: 5, prices });
+    it("stops autopilot at the account's plan cap, alerts once, and shows the channel as on hold", async () => {
+      const { user, channel, planId } = await setup({ plan: 4, youtube: true });
+      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, planCapsUsd: { [planId!]: 5 }, prices });
       await spend(user.id, 60); // $6 ≥ $5
 
       await runAutopilotTick(now);
@@ -243,7 +245,7 @@ describe.skipIf(!enabled)("autopilot scheduler (integration)", async () => {
       expect((await getAutopilotStatus(channel.id)).state).toBe("ON_HOLD");
 
       // Raising the cap lets it continue on the next pass.
-      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, perUserMonthlyCapUsd: 50, prices });
+      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, planCapsUsd: { [planId!]: 50 }, prices });
       await runAutopilotTick(now);
       expect(jobs("GENERATE_SCRIPT")).toHaveLength(1);
     });
@@ -258,9 +260,30 @@ describe.skipIf(!enabled)("autopilot scheduler (integration)", async () => {
       expect((await getAutopilotStatus(channel.id)).state).toBe("ON_HOLD");
     });
 
+    it("each plan has its own cap, counted over the account's billing period", async () => {
+      const small = await setup({ plan: 4, youtube: true });
+      const large = await setup({ plan: 12, youtube: true });
+      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, planCapsUsd: { [small.planId!]: 5, [large.planId!]: 20 }, prices });
+      await spend(small.user.id, 60); // $6: over the small plan's $5
+      await spend(large.user.id, 60); // $6: well under the large plan's $20
+      // Spend from before the billing period started doesn't count.
+      await prisma.usageEvent.create({ data: { userId: large.user.id, provider: "replicate", operation: "generateVideo", generatedVideoSeconds: 1000, createdAt: new Date(now.getTime() - 5 * 60_000) } });
+      expect((await checkSpendGuard(small.user.id)).blocked).toBe(true);
+      expect((await checkSpendGuard(large.user.id)).blocked).toBe(false);
+    });
+
+    it("accounts without a plan use the no-plan cap", async () => {
+      const { user } = await setup();
+      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, noPlanMonthlyCapUsd: 2, prices });
+      await spend(user.id, 10); // $1
+      expect((await checkSpendGuard(user.id)).blocked).toBe(false);
+      await spend(user.id, 20); // $3 total
+      expect((await checkSpendGuard(user.id)).blocked).toBe(true);
+    });
+
     it("doesn't retry failed productions while the cap is reached", async () => {
-      const { user, channel } = await setup({ plan: 4, youtube: true, ideas: 0 });
-      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, perUserMonthlyCapUsd: 1, prices });
+      const { user, channel, planId } = await setup({ plan: 4, youtube: true, ideas: 0 });
+      await saveSpendGuardConfig({ ...DEFAULT_SPEND_GUARD_CONFIG, planCapsUsd: { [planId!]: 1 }, prices });
       await spend(user.id, 60);
       const episode = await prisma.episode.create({ data: { channelId: channel.id, title: "Fails", targetDurationSeconds: 45, status: "FAILED", productionStartedAt: now } });
       await prisma.episode.update({ where: { id: episode.id }, data: { updatedAt: new Date(Date.now() - 20 * 60_000) } });

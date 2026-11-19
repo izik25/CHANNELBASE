@@ -19,12 +19,28 @@ type PriceKey = (typeof PRICE_KEYS)[number];
 export interface SpendGuardData {
   config: {
     totalMonthlyCapUsd: number | null;
-    perUserMonthlyCapUsd: number | null;
+    planCapsUsd: Record<string, number | null>;
+    noPlanMonthlyCapUsd: number | null;
     alertEmail: string | null;
     prices: Record<PriceKey, number>;
   };
+  plans: { id: string; name: string; priceUsd: number; videosPerMonth: number }[];
   emailConfigured: boolean;
-  month: { totalUsd: number; users: { userId: string; email: string | null; role: string | null; spentUsd: number; blocked: boolean }[] };
+  month: {
+    totalUsd: number;
+    users: {
+      userId: string;
+      email: string | null;
+      role: string | null;
+      /** Spent since the 1st of the month (UTC). */
+      monthUsd: number;
+      planName: string | null;
+      /** Spent over the period the account's cap counts: its billing period, or the month without a plan. */
+      spentUsd: number;
+      capUsd: number | null;
+      blocked: boolean;
+    }[];
+  };
   totalBlocked: boolean;
   tripped: { scope: "TOTAL" | "USER"; userId: string | null; at: string }[];
 }
@@ -51,7 +67,8 @@ export function SpendGuardPanel({ data, reload, a }: { data: SpendGuardData | nu
   const { toast } = useToast();
   const { errorMessage } = useI18n();
   const [total, setTotal] = useState("");
-  const [perUser, setPerUser] = useState("");
+  const [planCaps, setPlanCaps] = useState<Record<string, string>>({});
+  const [noPlan, setNoPlan] = useState("");
   const [alertEmail, setAlertEmail] = useState("");
   const [prices, setPrices] = useState<Record<PriceKey, string>>({} as Record<PriceKey, string>);
   const [saving, setSaving] = useState(false);
@@ -59,7 +76,8 @@ export function SpendGuardPanel({ data, reload, a }: { data: SpendGuardData | nu
   useEffect(() => {
     if (!data) return;
     setTotal(data.config.totalMonthlyCapUsd?.toString() ?? "");
-    setPerUser(data.config.perUserMonthlyCapUsd?.toString() ?? "");
+    setPlanCaps(Object.fromEntries(data.plans.map((p) => [p.id, data.config.planCapsUsd[p.id]?.toString() ?? ""])));
+    setNoPlan(data.config.noPlanMonthlyCapUsd?.toString() ?? "");
     setAlertEmail(data.config.alertEmail ?? "");
     setPrices(Object.fromEntries(PRICE_KEYS.map((k) => [k, String(data.config.prices[k])])) as Record<PriceKey, string>);
   }, [data]);
@@ -67,12 +85,14 @@ export function SpendGuardPanel({ data, reload, a }: { data: SpendGuardData | nu
   if (!data) return <Skeleton className="h-96" />;
 
   const cap = (v: string) => (v.trim() === "" ? null : Number(v));
+  const plans = data.plans;
   async function save() {
     setSaving(true);
     try {
       await api.patch("/admin/spend-guard", {
         totalMonthlyCapUsd: cap(total),
-        perUserMonthlyCapUsd: cap(perUser),
+        planCapsUsd: Object.fromEntries(plans.map((p) => [p.id, cap(planCaps[p.id] ?? "")])),
+        noPlanMonthlyCapUsd: cap(noPlan),
         alertEmail: alertEmail.trim() || null,
         prices: Object.fromEntries(PRICE_KEYS.map((k) => [k, Number(prices[k] || 0)])),
       });
@@ -86,7 +106,6 @@ export function SpendGuardPanel({ data, reload, a }: { data: SpendGuardData | nu
   }
 
   const totalCap = data.config.totalMonthlyCapUsd;
-  const userCap = data.config.perUserMonthlyCapUsd;
 
   return (
     <div className="flex flex-col gap-6">
@@ -116,7 +135,9 @@ export function SpendGuardPanel({ data, reload, a }: { data: SpendGuardData | nu
               <thead>
                 <tr className="border-b border-border text-start text-xs text-muted-foreground">
                   <th className="pb-2 text-start font-medium">{a.cols.customer}</th>
+                  <th className="pb-2 text-start font-medium">{a.cols.plan}</th>
                   <th className="pb-2 text-end font-medium">{a.spend.spent}</th>
+                  <th className="pb-2 text-end font-medium">{a.spend.againstCap}</th>
                   <th className="pb-2 text-end font-medium" />
                 </tr>
               </thead>
@@ -131,9 +152,11 @@ export function SpendGuardPanel({ data, reload, a }: { data: SpendGuardData | nu
                         </Badge>
                       )}
                     </td>
+                    <td className="py-2 text-muted-foreground">{u.planName ?? a.spend.noPlan}</td>
+                    <td className="py-2 text-end tabular-nums">{usd(u.monthUsd)}</td>
                     <td className="py-2 text-end tabular-nums">
                       {usd(u.spentUsd)}
-                      {userCap !== null && <span className="text-muted-foreground"> / {usd(userCap)}</span>}
+                      <span className="text-muted-foreground"> / {u.capUsd !== null ? usd(u.capUsd) : a.spend.noCap}</span>
                     </td>
                     <td className="py-2 text-end">{u.blocked && <Badge variant="destructive">{a.spend.paused}</Badge>}</td>
                   </tr>
@@ -150,10 +173,54 @@ export function SpendGuardPanel({ data, reload, a }: { data: SpendGuardData | nu
           <CardDescription>{a.spend.capsDesc}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="cap-total" label={a.spend.totalCap} value={total} onChange={setTotal} placeholder={a.spend.noCap} />
-            <Field id="cap-user" label={a.spend.perUserCap} value={perUser} onChange={setPerUser} placeholder={a.spend.noCap} />
+          <Field id="cap-total" label={a.spend.totalCap} value={total} onChange={setTotal} placeholder={a.spend.noCap} />
+
+          <div>
+            <p className="mb-1 text-sm font-medium">{a.spend.planCapsTitle}</p>
+            <p className="mb-3 text-xs text-muted-foreground">{a.spend.planCapsDesc}</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-xs text-muted-foreground">
+                    <th className="pb-2 text-start font-medium">{a.cols.plan}</th>
+                    <th className="pb-2 text-end font-medium">{a.spend.planPrice}</th>
+                    <th className="pb-2 text-end font-medium">{a.spend.planVideos}</th>
+                    <th className="pb-2 ps-4 text-start font-medium">{a.spend.planCap}</th>
+                    <th className="pb-2 text-end font-medium">{a.spend.perVideoAtCap}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.plans.map((p) => {
+                    const value = planCaps[p.id] ?? "";
+                    const capNumber = value.trim() === "" ? null : Number(value);
+                    return (
+                      <tr key={p.id} className="border-b border-border/60 last:border-0">
+                        <td className="py-2 font-medium">{p.name}</td>
+                        <td className="py-2 text-end tabular-nums">{usd(p.priceUsd)}</td>
+                        <td className="py-2 text-end tabular-nums">{p.videosPerMonth}</td>
+                        <td className="py-2 ps-4">
+                          <Input
+                            aria-label={`${a.spend.planCap}: ${p.name}`}
+                            type="number"
+                            min={0}
+                            step="1"
+                            inputMode="decimal"
+                            value={value}
+                            onChange={(e) => setPlanCaps((c) => ({ ...c, [p.id]: e.target.value }))}
+                            placeholder={a.spend.noCap}
+                            className="max-w-32"
+                          />
+                        </td>
+                        <td className="py-2 text-end tabular-nums text-muted-foreground">{capNumber !== null && Number.isFinite(capNumber) ? usd(capNumber / p.videosPerMonth) : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
+
+          <Field id="cap-no-plan" label={a.spend.noPlanCap} value={noPlan} onChange={setNoPlan} placeholder={a.spend.noCap} />
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="alert-email">{a.spend.alertEmail}</Label>
             <Input id="alert-email" type="email" value={alertEmail} onChange={(e) => setAlertEmail(e.target.value)} placeholder={a.spend.alertEmailPlaceholder} className="max-w-sm" />
