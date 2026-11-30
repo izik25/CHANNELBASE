@@ -7,7 +7,7 @@ import {
   StoryBibleEngine,
   WorldEngine,
 } from "@channelbase/channel-brain";
-import { CHANNEL_BUILD_STAGE_LABELS, CHANNEL_BUILD_STAGE_PROGRESS, type ChannelBuildStage } from "@channelbase/shared";
+import { CHANNEL_BUILD_STAGE_LABELS, CHANNEL_BUILD_STAGE_PROGRESS, parseChannelBrief, type ChannelBuildStage } from "@channelbase/shared";
 import { createLogger } from "@channelbase/logger";
 import { providerRouter } from "../lib/provider-router.js";
 import { RouterBackedLLMProvider } from "../lib/llm-adapter.js";
@@ -80,7 +80,8 @@ export async function processCreateChannel(payload: CreateChannelPayload): Promi
     const channel = await prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
     if (channel.status === "ACTIVE") throw new Error("Channel is already built.");
     await resetPartialBuild(channelId);
-    const spec = await channelBrain.generateChannelSpec(prompt, keepName ? channel.name : undefined);
+    // The creator's interview answers (if they did the interview) steer the whole build.
+    const spec = await channelBrain.generateChannelSpec(prompt, keepName ? channel.name : undefined, parseChannelBrief(channel.brief));
     if (keepName) {
       // Pin the user's choice even if the model drifted, since every later engine reads the spec.
       spec.identity.channelName = channel.name;

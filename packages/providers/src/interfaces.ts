@@ -132,6 +132,8 @@ export interface GenerateSpeechRequest {
   language?: string;
   /** "creator": a person talking to their phone camera (UGC); "narrator": a voice-over host. */
   delivery?: "creator" | "narrator";
+  /** Who the voice should sound like when the base voice alone can't (e.g. a child narrator). */
+  voiceCharacter?: string;
   idempotencyKey: string;
 }
 

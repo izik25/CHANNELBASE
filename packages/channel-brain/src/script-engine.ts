@@ -1,4 +1,4 @@
-import { MOTION_SCENES_PER_VIDEO, clampVideoSeconds, countSpokenWords, episodeScriptSchema, formatShowsPresenter, hebrewSpeechRules, isHebrewLanguage, productionStyleOf, spokenWordBudget, type BrandBible, type ProductionStyle, type ChannelSpec, type CharacterDraft, type ContentPlanItem, type EpisodeScript, type StoryBible, type WorldDraft } from "@channelbase/shared";
+import { MOTION_SCENES_PER_VIDEO, isSerialized, speaksAloud, clampVideoSeconds, countSpokenWords, episodeScriptSchema, formatShowsPresenter, hebrewSpeechRules, isHebrewLanguage, productionStyleOf, spokenWordBudget, type BrandBible, type ProductionStyle, type ChannelSpec, type CharacterDraft, type ContentPlanItem, type EpisodeScript, type StoryBible, type WorldDraft } from "@channelbase/shared";
 import type { LLMProvider } from "@channelbase/providers";
 
 const SYSTEM_PROMPT = `You are the Script Engine. Write a complete, scene-by-scene episode script grounded in the
@@ -19,8 +19,10 @@ export class ScriptEngine {
     characters: CharacterDraft[];
     worlds: WorldDraft[];
     contentPlanItem: Pick<ContentPlanItem, "titleIdea" | "concept" | "hook" | "targetDurationSeconds" | "format">;
+    /** A continuing story's earlier episodes, oldest first, so this one picks up where they left off. */
+    storySoFar?: Array<{ title: string; summary: string | null }>;
   }): Promise<EpisodeScript> {
-    const { spec, storyBible, characters, worlds, contentPlanItem } = params;
+    const { spec, storyBible, characters, worlds, contentPlanItem, storySoFar = [] } = params;
     // Every video is capped at one minute; the narration's length is what sets the real duration.
     const targetSeconds = clampVideoSeconds(contentPlanItem.targetDurationSeconds);
     const wordBudget = spokenWordBudget(targetSeconds);
@@ -39,7 +41,11 @@ Concept: ${contentPlanItem.concept}
 Hook: ${contentPlanItem.hook}
 Target duration: ${targetSeconds} seconds — a HARD maximum; the finished video must not exceed it.
 Format: ${contentPlanItem.format}
-
+${isSerialized(spec) ? `
+${seriesRules(storySoFar)}
+` : ""}${speaksAloud(spec) ? "" : `
+${CAPTIONS_ONLY_RULES}
+`}
 ${visualFormatRules(style)}
 ${isHebrewLanguage(spec.identity.language) ? `
 Hebrew: ${hebrewSpeechRules(style.presenter?.gender)}
@@ -62,6 +68,23 @@ Your previous draft had ${words} spoken words — far over the ${wordBudget}-wor
     }
     return script;
   }
+}
+
+/** No voice at all: whatever would be spoken is shown as captions over music. */
+const CAPTIONS_ONLY_RULES = `Captions only: nobody speaks in this video. Everything in narration and dialogue is shown as on-screen
+captions over music, so write it to be read: short, punchy lines, one idea per line, no filler words. Dialogue lines
+read as captions too, so keep them very short.`;
+
+/** A continuing story: this episode is the next chapter. */
+function seriesRules(storySoFar: Array<{ title: string; summary: string | null }>): string {
+  const previous = storySoFar.map((e, i) => `${i + 1}. ${e.title}${e.summary ? ` — ${e.summary}` : ""}`);
+  return [
+    "This channel tells ONE continuing story and this episode is its next chapter. Keep characters, names and facts",
+    "consistent with what came before, and end on a hook that makes viewers want the next chapter.",
+    previous.length
+      ? `The story so far, oldest first:\n${previous.join("\n")}\nOpen with a one-line recap of where we left off, then continue from there.`
+      : "This is the first chapter: introduce the characters and the situation.",
+  ].join("\n");
 }
 
 const FORMAT_GUIDE: Record<ProductionStyle["formats"][number], string> = {

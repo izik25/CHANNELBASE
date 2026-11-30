@@ -1,7 +1,7 @@
 import { prisma } from "@channelbase/database";
-import { MediaComposer, sceneDurationSeconds, type SceneClip } from "@channelbase/production";
+import { buildCaptionSrt, MediaComposer, readingSeconds, sceneDurationSeconds, type SceneClip } from "@channelbase/production";
 import { env } from "@channelbase/config";
-import { MAX_VIDEO_SECONDS, sceneFormatOf, type DirectorSpec } from "@channelbase/shared";
+import { burnsCaptions, MAX_VIDEO_SECONDS, sceneFormatOf, speaksAloud, type ChannelSpec, type DirectorSpec } from "@channelbase/shared";
 import type { Asset } from "@channelbase/database";
 import { createLogger } from "@channelbase/logger";
 import { markCompleted, markFailedOrRetry, markRunning, enqueueNext } from "../lib/job-run.js";
@@ -19,13 +19,12 @@ export interface AssembleVideoPayload {
   channelId?: string;
 }
 
-export function toSrtTimestamp(totalSeconds: number): string {
-  const ms = Math.round((totalSeconds % 1) * 1000);
-  const totalWhole = Math.floor(totalSeconds);
-  const h = Math.floor(totalWhole / 3600);
-  const m = Math.floor((totalWhole % 3600) / 60);
-  const s = totalWhole % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")},${String(ms).padStart(3, "0")}`;
+export { toSrtTimestamp } from "@channelbase/production";
+
+/** Everything said in a scene: its narration and dialogue lines, the same text the voice stage speaks. */
+function spokenText(scene: { narration: string | null; dialogue: unknown }): string {
+  const dialogue = Array.isArray(scene.dialogue) ? (scene.dialogue as Array<{ line?: string }>) : [];
+  return [scene.narration, ...dialogue.map((d) => d.line)].filter(Boolean).join(" ");
 }
 
 export async function processAssembleVideo(payload: AssembleVideoPayload): Promise<void> {
@@ -38,6 +37,11 @@ export async function processAssembleVideo(payload: AssembleVideoPayload): Promi
     await publishEpisodeProgress({ episodeId, status: "ASSEMBLY", progress: 80, message: "Assembling the final cut", timestamp: new Date().toISOString() });
 
     const scenes = await prisma.scene.findMany({ where: { episodeId }, orderBy: { sceneNumber: "asc" } });
+    // The creator's audio choice: captions burned in, and whether there's a voice at all.
+    const specRow = await prisma.channelSpecVersion.findFirst({ where: { channelId: episode.channelId }, orderBy: { version: "desc" } });
+    const spec = (specRow?.spec ?? {}) as unknown as Partial<ChannelSpec>;
+    const burn = burnsCaptions(spec);
+    const speaks = speaksAloud(spec);
     const [videoAssets, imageAssets, voiceAssets, musicAsset, logoAsset] = await Promise.all([
       prisma.asset.findMany({ where: { episodeId, type: "VIDEO", status: "READY" } }),
       prisma.asset.findMany({ where: { episodeId, type: "IMAGE", status: "READY" } }),
@@ -77,25 +81,24 @@ export async function processAssembleVideo(payload: AssembleVideoPayload): Promi
 
     const clips: SceneClip[] = scenes.map((scene, i) => ({
       ...visuals[i]!,
-      voice: playable(voiceAssets.find((a) => a.sceneId === scene.id)),
+      voice: speaks ? playable(voiceAssets.find((a) => a.sceneId === scene.id)) : undefined,
+      // No voice to time the scene: it stays up long enough to read its captions.
+      holdSeconds: speaks ? undefined : readingSeconds(spokenText(scene)),
     }));
 
-    // Subtitles follow the same per-scene timing the composer uses.
-    let cursor = 0;
-    const srtBlocks = scenes
-      .map((scene, i) => {
-        const start = cursor;
-        cursor += sceneDurationSeconds(clips[i]!);
-        const text = scene.narration ?? "";
-        return text.trim() ? `${i + 1}\n${toSrtTimestamp(start)} --> ${toSrtTimestamp(cursor - 0.2)}\n${text}\n` : null;
-      })
-      .filter(Boolean);
+    // Subtitles follow the same per-scene timing the composer uses. Burned captions show everything
+    // said (narration and dialogue) in short chunks; the soft track keeps one block of narration per scene.
+    const subtitleSrt = buildCaptionSrt(
+      scenes.map((scene, i) => ({ text: burn ? spokenText(scene) : (scene.narration ?? ""), durationSeconds: sceneDurationSeconds(clips[i]!) })),
+      { chunked: burn },
+    );
 
     const result = await composer.composeEpisode({
       clips,
       music: musicAsset?.storageKey && musicAsset.mimeType ? { storageKey: musicAsset.storageKey, mimeType: musicAsset.mimeType, durationSeconds: musicAsset.durationSeconds ?? undefined } : undefined,
       logo: logoAsset?.storageKey && logoAsset.mimeType ? { storageKey: logoAsset.storageKey, mimeType: logoAsset.mimeType } : undefined,
-      subtitleSrt: srtBlocks.length ? srtBlocks.join("\n") : undefined,
+      subtitleSrt,
+      burnSubtitles: burn,
       maxDurationSeconds: MAX_VIDEO_SECONDS,
       idempotencyKey: `final:${episodeId}`,
     });

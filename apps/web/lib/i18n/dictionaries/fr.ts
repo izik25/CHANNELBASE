@@ -141,7 +141,7 @@ export const fr: Dictionary = {
       "Une chaîne de quiz et d'anecdotes « le saviez-vous ? » au rythme soutenu pour les ados, montage dynamique, uniquement des Shorts de 60 secondes.",
       "Une chaîne de cuisine bilingue (français/anglais) pour les parents pressés, des recettes du soir en 10 minutes.",
     ],
-    steps: { idea: "Idée", name: "Nom", logo: "Logo", build: "Création", youtube: "YouTube" },
+    steps: { idea: "Idée", brief: "Questions", name: "Nom", logo: "Logo", build: "Création", youtube: "YouTube" },
     stages: {
       UNDERSTANDING_CONCEPT: "Analyse de votre idée",
       BUILDING_AUDIENCE: "Définition de votre audience",
@@ -162,6 +162,8 @@ export const fr: Dictionary = {
     logoTooBig: "L'image dépasse 5 Mo.",
     uploadFailed: "L'import a échoué. Veuillez réessayer.",
     buildStartFailed: "Impossible de lancer la création",
+    interviewTitle: "Quelques questions rapides",
+    interviewSubtitle: "Pour créer exactement la chaîne et les vidéos que vous imaginez.",
     ideaTitle: "Que voulez-vous créer ?",
     ideaSubtitle: "Décrivez la thématique et le public de votre chaîne en une ou deux phrases. Nous nous occupons du reste.",
     ideaPlaceholder: "Une chaîne YouTube éducative pour les enfants de 4 à 7 ans, avec deux animaux rigolos qui explorent la science et l'espace.",
@@ -195,6 +197,25 @@ export const fr: Dictionary = {
     buildSubtitle: "Identité, personnages, plan de contenu et premiers épisodes. Cela prend un instant.",
     buildReady: "Votre chaîne est prête. Prochaine étape : la mettre sur YouTube...",
     buildFailed: "La création a échoué.",
+    interview: {
+      intro: "Avant de construire, quelques questions rapides pour créer exactement la chaîne que vous imaginez.",
+      thinking: "Je réfléchis…",
+      typeAnswer: "Ou écrivez votre propre réponse…",
+      send: "Envoyer",
+      pickSeveral: "Choisissez une ou plusieurs options, puis envoyez",
+      skip: "Passer les questions",
+      readyIntro: "Voici ce que je vais créer :",
+      fallbackSummary: "C'est noté. J'ai tout ce qu'il faut pour créer votre chaîne.",
+      changeHint: "Vous voulez changer quelque chose ? Écrivez-le ici…",
+      continue: "C'est parfait, continuer",
+      youDecide: "À vous de choisir",
+      slots: {
+        onScreen: { question: "Qui apparaît dans les vidéos ?", options: { creator: "Un vrai créateur qui parle à la caméra", faceless: "Sans visage : seulement des images et du texte", animated: "Des personnages animés" } },
+        structure: { question: "Chaque vidéo est-elle indépendante, ou une seule histoire qui continue ?", options: { standalone: "Chaque vidéo est indépendante", series: "Une histoire suivie, épisode après épisode" } },
+        audio: { question: "Voix off ou sous-titres ?", options: { voice_and_captions: "Voix off + sous-titres à l'écran", voice_only: "Voix off uniquement", captions_only: "Sous-titres uniquement, sans voix" } },
+        voice: { question: "Quelle voix accompagne les vidéos ?", options: { woman: "Une femme", man: "Un homme", girl: "Une petite fille", boy: "Un petit garçon" } },
+      },
+    },
   },
 
   plans: {

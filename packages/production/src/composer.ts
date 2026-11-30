@@ -38,6 +38,8 @@ export interface SceneClip extends ComposableAsset {
   motion?: StillMotion;
   /** split: the second panel (the main asset is the first). */
   second?: ComposableAsset;
+  /** A scene without a voice (captions only) holds this long, so its captions can be read. */
+  holdSeconds?: number;
 }
 
 export function sceneLayout(clip: SceneClip): "clip" | "still" | "split" {
@@ -49,6 +51,8 @@ export interface ComposeEpisodeParams {
   clips: SceneClip[];
   music?: ComposableAsset;
   subtitleSrt?: string;
+  /** Draw the subtitles into the picture instead of a soft track. */
+  burnSubtitles?: boolean;
   logo?: ComposableAsset;
   /** Hard cap on the final video's length; anything past it is cut with an audio fade. */
   maxDurationSeconds?: number;
@@ -72,9 +76,10 @@ const MIN_SCENE_SECONDS = 2;
 /** A still with no narration holds this long. */
 const SILENT_STILL_SECONDS = 3;
 
-/** How long a scene runs in the final cut: its narration plus a breath, else its clip. */
+/** How long a scene runs in the final cut: its narration plus a breath, else its reading time, else its clip. */
 export function sceneDurationSeconds(clip: SceneClip): number {
   if (clip.voice?.durationSeconds) return Math.max(MIN_SCENE_SECONDS, clip.voice.durationSeconds + NARRATION_TAIL_SECONDS);
+  if (clip.holdSeconds) return Math.max(MIN_SCENE_SECONDS, clip.holdSeconds);
   if (sceneLayout(clip) !== "clip") return SILENT_STILL_SECONDS;
   return Math.max(MIN_SCENE_SECONDS, clip.durationSeconds ?? 5);
 }
@@ -169,7 +174,12 @@ export class MediaComposer {
       const finalPath = path.join(workDir, "final.mp4");
       const overCap = params.maxDurationSeconds !== undefined && totalSeconds > params.maxDurationSeconds;
       if (overCap) log.warn({ totalSeconds, cap: params.maxDurationSeconds }, "episode runs past the length cap; trimming the end");
-      await this.ffmpeg.run(buildFinalizeCommand({ videoPath: current, srtPath, logoPath, outputPath: finalPath, maxSeconds: overCap ? params.maxDurationSeconds : undefined }));
+      // Burned subtitles are named relative to the work dir: the subtitles filter can't take a Windows path as-is.
+      const burn = Boolean(srtPath && params.burnSubtitles);
+      await this.ffmpeg.run(
+        buildFinalizeCommand({ videoPath: current, srtPath: burn ? path.basename(srtPath!) : srtPath, burnSubtitles: burn, logoPath, outputPath: finalPath, maxSeconds: overCap ? params.maxDurationSeconds : undefined }),
+        { cwd: workDir },
+      );
 
       const buffer = await fs.readFile(finalPath);
       const key = `final/episodes/${params.idempotencyKey}.mp4`;

@@ -43,10 +43,11 @@ export class FFmpegService {
     });
   }
 
-  run(args: string[]): Promise<RunResult> {
+  /** `cwd` lets filters name files relatively (the subtitles filter can't take a Windows path unescaped). */
+  run(args: string[], options: { cwd?: string } = {}): Promise<RunResult> {
     log.debug({ args }, "running ffmpeg");
     return new Promise((resolve, reject) => {
-      const child = spawn("ffmpeg", ["-y", ...args]);
+      const child = spawn("ffmpeg", ["-y", ...args], { cwd: options.cwd });
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", (d) => (stdout += String(d)));

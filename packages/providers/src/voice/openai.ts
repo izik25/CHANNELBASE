@@ -44,6 +44,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
   async generateSpeech(request: GenerateSpeechRequest): Promise<GenerationResult> {
     const voice = VOICES.some((v) => v.voiceId === request.voiceId) ? request.voiceId : DEFAULT_VOICE;
     const instructions = [
+      request.voiceCharacter ? `Voice: ${request.voiceCharacter}.` : "",
       request.delivery === "creator"
         ? "Talk like a real content creator speaking to their phone camera: conversational, energetic, authentic and personal, natural rhythm with small pauses — never like a radio announcer or a commercial."
         : "Narrate like an engaging YouTube video host: clear, warm, natural pacing.",

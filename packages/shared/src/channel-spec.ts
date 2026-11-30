@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DEFAULT_PRODUCTION_STYLE, productionStyleSchema } from "./scene-format.js";
+import { AUDIO_MODES, NARRATOR_VOICES, STORY_FORMATS } from "./channel-brief.js";
 
 /**
  * ChannelSpec is the structured, machine-actionable representation of "what
@@ -63,6 +64,10 @@ export const voiceStyleSchema = z.object({
   narratorPersonality: z.string().optional(),
   musicStyle: z.string().min(1),
   pacing: z.string().optional(),
+  /** From the creator's interview: narration and/or burned-in captions. Unset = voiced, as before the interview. */
+  audioMode: z.enum(AUDIO_MODES).optional(),
+  /** From the creator's interview: whose voice narrates. Unset = matches the on-camera creator. */
+  narratorVoice: z.enum(NARRATOR_VOICES).optional(),
 });
 export type ChannelVoiceStyle = z.infer<typeof voiceStyleSchema>;
 
@@ -73,6 +78,8 @@ export const contentStrategySchema = z.object({
   shortsPerWeek: z.number().int().min(0),
   contentPillars: z.array(z.string()).min(1),
   seriesIdeas: z.array(z.string()).default([]),
+  /** From the creator's interview: standalone videos or one continuing story. Unset = standalone. */
+  storyFormat: z.enum(STORY_FORMATS).optional(),
 });
 export type ChannelContentStrategy = z.infer<typeof contentStrategySchema>;
 

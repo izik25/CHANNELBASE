@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, ImageUp, Lightbulb, Palette, RefreshCw, Rocket, Sparkles, Type, Wand2, Youtube } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ImageUp, Lightbulb, MessagesSquare, Palette, RefreshCw, Rocket, Sparkles, Type, Wand2, Youtube } from "lucide-react";
+import type { ChannelBrief } from "@channelbase/shared";
 import { api, ApiError, openEventStream } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/provider";
 import { Button } from "@/components/ui/button";
@@ -14,9 +15,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { isPlanRequiredError, PlansDialog } from "@/components/plans-dialog";
+import { ChannelInterview, sessionFromBrief, type InterviewSession } from "@/components/channel-interview";
 
 const STEPS = [
   { key: "idea", icon: Lightbulb },
+  { key: "brief", icon: MessagesSquare },
   { key: "name", icon: Type },
   { key: "logo", icon: Palette },
   { key: "build", icon: Rocket },
@@ -63,6 +66,8 @@ export interface WizardResume {
   tagline: string | null;
   logoUrl: string | null;
   building: boolean;
+  /** The interview answers saved with the draft. */
+  brief?: ChannelBrief | null;
 }
 
 export function ChannelWizard({
@@ -100,6 +105,12 @@ export function ChannelWizard({
   const [channelId, setChannelId] = useState<string | null>(resume?.channelId ?? null);
   const [savedPrompt, setSavedPrompt] = useState(resume?.prompt ?? "");
 
+  // The interview: kept here so going back and forth doesn't lose the conversation.
+  const [interview, setInterview] = useState<InterviewSession | null>(() =>
+    resume?.brief ? sessionFromBrief(resume.prompt, resume.brief, w.interview.fallbackSummary) : null,
+  );
+  const [brief, setBrief] = useState<ChannelBrief | null>(resume?.brief ?? null);
+
   const [suggestions, setSuggestions] = useState<NameSuggestion[] | null>(null);
   const [seenNames, setSeenNames] = useState<string[]>([]);
   const [loadingNames, setLoadingNames] = useState(false);
@@ -134,7 +145,7 @@ export function ChannelWizard({
   // Picking up a draft that is already building: just watch it.
   useEffect(() => {
     if (resume?.building) watchBuild(resume.channelId);
-    else if (autoStart && !resume) goToName();
+    else if (autoStart && !resume) goToInterview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -157,12 +168,23 @@ export function ChannelWizard({
     }
   }
 
-  function goToName() {
+  /** From the idea to the interview; a changed idea starts a new conversation. */
+  function goToInterview() {
     if (prompt.trim().length < 10) {
       toast({ title: w.tooShortTitle, description: w.tooShortDesc, variant: "destructive" });
       return;
     }
     if (onGuestContinue) return onGuestContinue(prompt.trim());
+    if (interview && interview.prompt !== prompt) {
+      setInterview(null);
+      setBrief(null);
+    }
+    setStep("brief");
+  }
+
+  /** From the interview to the name ideas. */
+  function goToName(nextBrief: ChannelBrief | null) {
+    setBrief(nextBrief);
     setStep("name");
     // A changed idea deserves fresh names; going back and forth on the same idea keeps the list.
     if (!suggestions || prompt !== savedPrompt) {
@@ -178,7 +200,7 @@ export function ChannelWizard({
     }
     setSavingName(true);
     try {
-      const body = { prompt, name: name.trim(), tagline: tagline.trim() || null };
+      const body = { prompt, name: name.trim(), tagline: tagline.trim() || null, brief };
       let id = channelId;
       if (id) {
         await api.patch(`/channels/${id}`, body);
@@ -311,13 +333,20 @@ export function ChannelWizard({
                 ) : (
                   <span />
                 )}
-                <Button size="lg" onClick={goToName} className="px-8">
+                <Button size="lg" onClick={goToInterview} className="px-8">
                   <Sparkles className="h-4 w-4" />
                   {onGuestContinue ? t.landing.heroCta : w.suggestNames}
                 </Button>
               </div>
             </CardContent>
           </Card>
+        </section>
+      )}
+
+      {step === "brief" && (
+        <section key="brief" className="animate-fade-in">
+          <StepHeading title={w.interviewTitle} subtitle={w.interviewSubtitle} />
+          <ChannelInterview prompt={prompt} initialSession={interview} onSessionChange={setInterview} onDone={goToName} onBack={() => setStep("idea")} />
         </section>
       )}
 
@@ -371,7 +400,7 @@ export function ChannelWizard({
               </div>
 
               <div className="flex items-center justify-between gap-3">
-                <Button variant="ghost" onClick={() => setStep("idea")}>
+                <Button variant="ghost" onClick={() => setStep("brief")}>
                   <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
                   {t.common.back}
                 </Button>

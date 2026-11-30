@@ -1,6 +1,6 @@
-import { prisma } from "@channelbase/database";
+import { prisma, Prisma } from "@channelbase/database";
 import { ScriptEngine } from "@channelbase/channel-brain";
-import type { BrandBible, ChannelSpec, CharacterDraft, StoryBible, WorldDraft } from "@channelbase/shared";
+import { isSerialized, type BrandBible, type ChannelSpec, type CharacterDraft, type StoryBible, type WorldDraft } from "@channelbase/shared";
 import { createLogger } from "@channelbase/logger";
 import { providerRouter } from "../lib/provider-router.js";
 import { RouterBackedLLMProvider } from "../lib/llm-adapter.js";
@@ -13,6 +13,22 @@ const scriptEngine = new ScriptEngine(new RouterBackedLLMProvider(providerRouter
 export interface GenerateScriptPayload {
   jobRunId: string;
   episodeId: string;
+}
+
+/** How many earlier chapters a continuing story's script sees. */
+const STORY_SO_FAR_EPISODES = 4;
+
+async function previousChapters(episode: { id: string; channelId: string; createdAt: Date; targetPublishDate: Date | null }) {
+  const before = episode.targetPublishDate
+    ? { OR: [{ targetPublishDate: { lt: episode.targetPublishDate } }, { targetPublishDate: episode.targetPublishDate, createdAt: { lt: episode.createdAt } }] }
+    : { createdAt: { lt: episode.createdAt } };
+  const rows = await prisma.episode.findMany({
+    where: { channelId: episode.channelId, id: { not: episode.id }, deletedAt: null, format: { not: "SHORT" }, script: { not: Prisma.DbNull }, ...before },
+    orderBy: [{ targetPublishDate: "desc" }, { createdAt: "desc" }],
+    take: STORY_SO_FAR_EPISODES,
+    select: { title: true, summary: true },
+  });
+  return rows.reverse();
 }
 
 export async function processGenerateScript(payload: GenerateScriptPayload): Promise<void> {
@@ -84,6 +100,9 @@ export async function processGenerateScript(payload: GenerateScriptPayload): Pro
       })),
     }));
 
+    // A continuing story: the chapters before this one (already scripted), oldest first.
+    const storySoFar = isSerialized(spec) ? await previousChapters(episode) : [];
+
     const script = await scriptEngine.generateScript({
       spec,
       brand,
@@ -97,6 +116,7 @@ export async function processGenerateScript(payload: GenerateScriptPayload): Pro
         targetDurationSeconds: episode.targetDurationSeconds,
         format: episode.format,
       },
+      storySoFar,
     });
 
     await prisma.episode.update({

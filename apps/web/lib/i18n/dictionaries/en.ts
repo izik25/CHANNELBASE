@@ -148,7 +148,7 @@ export const en = {
       "A fast-paced trivia and 'did you know' facts channel for teens, punchy editing, 60-second Shorts only.",
       "A bilingual (English/Spanish) cooking channel for busy parents, 10-minute weeknight recipes.",
     ],
-    steps: { idea: "Idea", name: "Name", logo: "Logo", build: "Build", youtube: "YouTube" },
+    steps: { idea: "Idea", brief: "Questions", name: "Name", logo: "Logo", build: "Build", youtube: "YouTube" },
     stages: {
       UNDERSTANDING_CONCEPT: "Understanding your idea",
       BUILDING_AUDIENCE: "Creating your audience",
@@ -169,6 +169,8 @@ export const en = {
     logoTooBig: "The image is larger than 5 MB.",
     uploadFailed: "The upload failed. Please try again.",
     buildStartFailed: "Couldn't start the build",
+    interviewTitle: "A few quick questions",
+    interviewSubtitle: "So I build exactly the channel and the videos you have in mind.",
     ideaTitle: "What do you want to create?",
     ideaSubtitle: "Describe your channel's niche and audience in a sentence or two. We'll take it from there.",
     ideaPlaceholder: "An educational YouTube channel for kids aged 4–7 about two funny animals exploring science and space.",
@@ -199,6 +201,25 @@ export const en = {
     buildSubtitle: "Brand, characters, a content plan and your first episodes. This takes a moment.",
     buildReady: "Your channel is ready. Next: putting it on YouTube...",
     buildFailed: "The build failed.",
+    interview: {
+      intro: "Before I build it, a few quick questions so I make exactly the channel you have in mind.",
+      thinking: "Thinking…",
+      typeAnswer: "Or type your own answer…",
+      send: "Send",
+      pickSeveral: "Pick one or more, then send",
+      skip: "Skip the questions",
+      readyIntro: "Here's what I'll build:",
+      fallbackSummary: "Got it. I have everything I need to build your channel.",
+      changeHint: "Want to change something? Just write it here…",
+      continue: "Looks good, continue",
+      youDecide: "You decide",
+      slots: {
+        onScreen: { question: "Who appears in the videos?", options: { creator: "A real creator talking to the camera", faceless: "No face: just visuals and text", animated: "Animated characters" } },
+        structure: { question: "Should every video stand on its own, or tell one continuing story?", options: { standalone: "Each video stands on its own", series: "A continuing story, episode after episode" } },
+        audio: { question: "Narration or captions?", options: { voice_and_captions: "Narration + captions on screen", voice_only: "Narration only", captions_only: "Captions only, no voice" } },
+        voice: { question: "Whose voice narrates the videos?", options: { woman: "A woman", man: "A man", girl: "A girl", boy: "A boy" } },
+      },
+    },
   },
 
   plans: {

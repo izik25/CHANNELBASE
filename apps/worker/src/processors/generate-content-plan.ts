@@ -34,7 +34,8 @@ export async function processGenerateContentPlan(payload: GenerateContentPlanPay
       orderBy: { targetPublishDate: "desc" },
       take: 60,
     });
-    const draft = await contentPlanEngine.generate(spec, periodStart, periodEnd, previous.map((p) => p.titleIdea));
+    // Oldest first, so a continuing story reads in order and ends on the latest chapter.
+    const draft = await contentPlanEngine.generate(spec, periodStart, periodEnd, previous.reverse().map((p) => p.titleIdea));
     const plan = await prisma.contentPlan.create({
       data: {
         channelId,

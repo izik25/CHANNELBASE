@@ -1,4 +1,4 @@
-import { clampVideoSeconds, channelSpecSchema, type ChannelSpec } from "@channelbase/shared";
+import { applyBriefToSpec, briefForPrompt, clampVideoSeconds, channelSpecSchema, type ChannelBrief, type ChannelSpec } from "@channelbase/shared";
 import type { LLMProvider } from "@channelbase/providers";
 import { createLogger } from "@channelbase/logger";
 
@@ -26,14 +26,23 @@ channel), you may leave characters empty and set productionRules.requiresCharact
 export class ChannelBrain {
   constructor(private readonly llm: LLMProvider) {}
 
-  /** `channelName` is set when the creator already chose a name; the spec is then built around it. */
-  async generateChannelSpec(sourcePrompt: string, channelName?: string): Promise<ChannelSpec> {
-    log.info({ promptPreview: sourcePrompt.slice(0, 160) }, "generating ChannelSpec");
+  /**
+   * `channelName` is set when the creator already chose a name; the spec is then built around it.
+   * `brief` holds the creator's interview answers: binding, and its standard choices are pinned
+   * onto the spec afterwards whatever the model wrote.
+   */
+  async generateChannelSpec(sourcePrompt: string, channelName?: string, brief: ChannelBrief | null = null): Promise<ChannelSpec> {
+    log.info({ promptPreview: sourcePrompt.slice(0, 160), hasBrief: !!brief }, "generating ChannelSpec");
 
     const naming = channelName
       ? `The creator has named the channel "${channelName}": use exactly that as channelName and as the only entry in channelNameOptions, and build the brand around it. Write a tagline under 12 words.`
       : `Generate 3-5 channel name options, pick the strongest as channelName. Write a tagline under 12 words.`;
+    const interview = brief ? briefForPrompt(brief) : "";
     const prompt = `Build a complete ChannelSpec for this channel idea:\n\n"""${sourcePrompt}"""\n\n` +
+      (interview
+        ? `Before building, the studio interviewed the creator. Their answers are binding: they override anything you would
+otherwise infer, and the whole spec (format, characters, voice, look, content) must follow them.\n\n${interview}\n\n`
+        : "") +
       `${naming}
 Fill in a realistic, age-appropriate audience definition, a clear positioning/value proposition, a
 cohesive visual style direction (colors, logo/avatar/banner direction, thumbnail style), a voice/music
@@ -60,7 +69,13 @@ an animated or illustrated look. Put any specific look the user asked for in pro
 Language: set identity.language to the ISO 639-1 code of the language the channel speaks — the
 language the user wrote in unless they asked for another (Hebrew = "he", with countryTarget "IL").
 For a Hebrew channel, the presenter is Israeli and everything about the channel should feel
-native to Israel, not translated.`;
+native to Israel, not translated.
+
+Leave contentStrategy.storyFormat, voiceStyle.audioMode and voiceStyle.narratorVoice unset; they come from the
+creator's choices. If the creator chose one continuing story, design it as a serialized show: set
+productionRules.requiresCharacters and requiresWorldBible to true, give it recurring characters and a world, and
+put the story's arc in contentStrategy.seriesIdeas. If the creator chose captions only, write voiceStyle for the
+music and the rhythm of the on-screen text, since nobody speaks.`;
 
     const spec = await this.llm.generateStructured({
       systemPrompt: SYSTEM_PROMPT,
@@ -69,7 +84,7 @@ native to Israel, not translated.`;
       maxTokens: 4096,
     });
 
-    const parsed = channelSpecSchema.parse({ ...spec, sourcePrompt, specVersion: 1 });
+    const parsed = applyBriefToSpec(channelSpecSchema.parse({ ...spec, sourcePrompt, specVersion: 1 }), brief);
     // Every video is capped at a minute, whatever length the model proposed for the channel.
     return {
       ...parsed,

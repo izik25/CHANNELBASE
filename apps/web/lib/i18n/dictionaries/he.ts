@@ -141,7 +141,7 @@ export const he: Dictionary = {
       "ערוץ טריוויה ו'הידעת?' קצבי לבני נוער, עריכה חדה, רק שורטס של 60 שניות.",
       "ערוץ בישול דו-לשוני (עברית/אנגלית) להורים עסוקים, מתכונים של 10 דקות לערב.",
     ],
-    steps: { idea: "רעיון", name: "שם", logo: "לוגו", build: "בנייה", youtube: "יוטיוב" },
+    steps: { idea: "רעיון", brief: "שאלות", name: "שם", logo: "לוגו", build: "בנייה", youtube: "יוטיוב" },
     stages: {
       UNDERSTANDING_CONCEPT: "מבינים את הרעיון שלכם",
       BUILDING_AUDIENCE: "מגדירים את הקהל",
@@ -162,6 +162,8 @@ export const he: Dictionary = {
     logoTooBig: "התמונה גדולה מ-5MB.",
     uploadFailed: "ההעלאה נכשלה. נסו שוב בבקשה.",
     buildStartFailed: "לא הצלחנו להתחיל את הבנייה",
+    interviewTitle: "כמה שאלות קצרות",
+    interviewSubtitle: "כדי שאבנה בדיוק את הערוץ והסרטונים שאתם רוצים.",
     ideaTitle: "מה תרצו ליצור?",
     ideaSubtitle: "תארו את הנישה ואת קהל היעד של הערוץ במשפט או שניים. מכאן אנחנו ממשיכים.",
     ideaPlaceholder: "ערוץ יוטיוב חינוכי לילדים בגילאי 4–7 על שתי חיות מצחיקות שחוקרות מדע וחלל.",
@@ -192,6 +194,25 @@ export const he: Dictionary = {
     buildSubtitle: "מיתוג, דמויות, תוכנית תוכן והפרקים הראשונים. זה לוקח רגע.",
     buildReady: "הערוץ מוכן. השלב הבא: העלאה ליוטיוב...",
     buildFailed: "הבנייה נכשלה.",
+    interview: {
+      intro: "לפני שאני בונה, כמה שאלות קצרות כדי לבנות בדיוק את הערוץ שדמיינתם.",
+      thinking: "חושב…",
+      typeAnswer: "או כתבו תשובה משלכם…",
+      send: "שליחה",
+      pickSeveral: "אפשר לבחור כמה תשובות ואז לשלוח",
+      skip: "דלגו על השאלות",
+      readyIntro: "זה מה שאבנה:",
+      fallbackSummary: "הבנתי. יש לי כל מה שצריך כדי לבנות את הערוץ.",
+      changeHint: "רוצים לשנות משהו? פשוט כתבו כאן…",
+      continue: "נראה טוב, ממשיכים",
+      youDecide: "תחליטו אתם",
+      slots: {
+        onScreen: { question: "מי מופיע בסרטונים?", options: { creator: "אדם אמיתי שמדבר למצלמה", faceless: "בלי פנים: רק תמונות וטקסט", animated: "דמויות מונפשות" } },
+        structure: { question: "כל סרטון עומד בפני עצמו, או סיפור אחד שנמשך מפרק לפרק?", options: { standalone: "כל סרטון עומד בפני עצמו", series: "סיפור מתמשך, פרק אחרי פרק" } },
+        audio: { question: "קריינות או כתוביות?", options: { voice_and_captions: "קריינות + כתוביות על המסך", voice_only: "קריינות בלבד", captions_only: "כתוביות בלבד, בלי קול" } },
+        voice: { question: "איזה קול ילווה את הסרטונים?", options: { woman: "אישה", man: "גבר", girl: "ילדה", boy: "ילד" } },
+      },
+    },
   },
 
   plans: {

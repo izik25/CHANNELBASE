@@ -1,6 +1,6 @@
 import { prisma } from "@channelbase/database";
 import { createLogger } from "@channelbase/logger";
-import { formatShowsPresenter, productionStyleOf, sceneFormatOf, type ChannelSpec, type DirectorSpec } from "@channelbase/shared";
+import { formatShowsPresenter, productionStyleOf, sceneFormatOf, speaksAloud, type ChannelSpec, type DirectorSpec, type NarratorVoice } from "@channelbase/shared";
 import { markCompleted, markFailedOrRetry, markRunning, enqueueNext } from "../lib/job-run.js";
 import { publishEpisodeProgress } from "../lib/pubsub.js";
 import { generateSceneVoiceAsset } from "../services/asset-generation.js";
@@ -10,12 +10,34 @@ const DEFAULT_VOICE_ID = "mock-narrator-warm";
 /** OpenAI voices for the on-camera creator; other providers ignore unknown ids and use their default. */
 const CREATOR_VOICE = { female: "coral", male: "ash" } as const;
 
-/** How every scene of this channel is voiced: the creator's voice (one per channel, matching them) and its language. */
+/**
+ * The narrator the creator picked in the interview. OpenAI has no child voices, so a child is a
+ * light base voice told to sound young.
+ */
+const NARRATOR: Record<NarratorVoice, { voiceId: string; voiceCharacter?: string }> = {
+  woman: { voiceId: CREATOR_VOICE.female },
+  man: { voiceId: CREATOR_VOICE.male },
+  girl: { voiceId: "coral", voiceCharacter: "a girl about 8 years old: a light, high, young child's voice, curious and lively, never an adult woman" },
+  boy: { voiceId: "alloy", voiceCharacter: "a boy about 9 years old: a light, high, young child's voice, playful and energetic, never an adult man" },
+};
+
+/**
+ * How every scene of this channel is voiced (one voice per channel) and its language: the narrator
+ * the creator picked, else the on-camera creator's voice. `speaks` is false for captions-only channels.
+ */
 async function channelVoice(channelId: string) {
   const row = await prisma.channelSpecVersion.findFirst({ where: { channelId }, orderBy: { version: "desc" } });
   const spec = (row?.spec ?? {}) as unknown as Partial<ChannelSpec>;
   const style = productionStyleOf(spec);
-  return { voiceId: style.presenter ? CREATOR_VOICE[style.presenter.gender] : DEFAULT_VOICE_ID, language: spec.identity?.language };
+  const narrator = spec.voiceStyle?.narratorVoice ? NARRATOR[spec.voiceStyle.narratorVoice] : undefined;
+  return {
+    speaks: speaksAloud(spec),
+    voice: {
+      voiceId: narrator?.voiceId ?? (style.presenter ? CREATOR_VOICE[style.presenter.gender] : DEFAULT_VOICE_ID),
+      voiceCharacter: narrator?.voiceCharacter,
+      language: spec.identity?.language,
+    },
+  };
 }
 
 /** A creator on camera talks to the viewer; a scene without them is voice-over. */
@@ -44,7 +66,11 @@ export async function processGenerateVoice(payload: GenerateVoicePayload): Promi
     if (payload.assetId) {
       const asset = await prisma.asset.findUniqueOrThrow({ where: { id: payload.assetId }, include: { scene: true } });
       if (!asset.sceneId || !asset.scene) throw new Error("Asset has no associated scene to regenerate voice from.");
-      const voice = await channelVoice(asset.channelId);
+      const { speaks, voice } = await channelVoice(asset.channelId);
+      if (!speaks) {
+        await markCompleted(jobRunId, { skipped: "captions-only channel" });
+        return;
+      }
       await generateSceneVoiceAsset({ channelId: asset.channelId, episodeId, sceneId: asset.sceneId, text: sceneText(asset.scene), ...voice, delivery: delivery(asset.scene), emotion: asset.scene.emotion ?? undefined, force: true });
       await markCompleted(jobRunId, { regenerated: asset.id });
       return;
@@ -55,9 +81,10 @@ export async function processGenerateVoice(payload: GenerateVoicePayload): Promi
     await publishEpisodeProgress({ episodeId, status: "VOICE_GENERATION", progress: 45, message: "Recording narration and dialogue", timestamp: new Date().toISOString() });
 
     const scenes = await prisma.scene.findMany({ where: { episodeId }, orderBy: { sceneNumber: "asc" } });
-    const voice = await channelVoice(episode.channelId);
+    const { speaks, voice } = await channelVoice(episode.channelId);
     let generated = 0;
-    for (const scene of scenes) {
+    // Captions-only channels have no voice: the words go on screen at assembly.
+    for (const scene of speaks ? scenes : []) {
       const text = sceneText(scene);
       if (!text.trim()) continue;
       await generateSceneVoiceAsset({ channelId: episode.channelId, episodeId, sceneId: scene.id, text, ...voice, delivery: delivery(scene), emotion: scene.emotion ?? undefined });

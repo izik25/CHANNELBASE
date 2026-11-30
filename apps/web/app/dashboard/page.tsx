@@ -6,6 +6,7 @@ import { ArrowRight } from "lucide-react";
 import { useRequireAuth } from "@/lib/auth-context";
 import { api } from "@/lib/api-client";
 import { AppShell } from "@/components/app-shell";
+import { parseChannelBrief } from "@channelbase/shared";
 import { ChannelWizard, type WizardResume } from "@/components/channel-wizard";
 import { PlansDialog, type BillingResponse } from "@/components/plans-dialog";
 import { takePendingIntent, type PendingIntent } from "@/lib/pending-intent";
@@ -22,6 +23,8 @@ interface ChannelSummary {
   draftPrompt: string | null;
   avatarUrl: string | null;
   createdAt: string;
+  /** The interview answers, stored raw; read with parseChannelBrief. */
+  brief: unknown;
 }
 
 export default function DashboardPage() {
@@ -60,7 +63,7 @@ export default function DashboardPage() {
     // Drafts and in-flight builds go back into the wizard instead of an empty workspace.
     if ((c.status === "DRAFT" || c.status === "BUILDING") && c.draftPrompt) {
       setIntent(null);
-      setResume({ channelId: c.id, prompt: c.draftPrompt, name: c.name, tagline: c.tagline, logoUrl: c.avatarUrl, building: c.status === "BUILDING" });
+      setResume({ channelId: c.id, prompt: c.draftPrompt, name: c.name, tagline: c.tagline, logoUrl: c.avatarUrl, building: c.status === "BUILDING", brief: parseChannelBrief(c.brief) });
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }

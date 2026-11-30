@@ -1,9 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { prisma } from "@channelbase/database";
+import { prisma, Prisma } from "@channelbase/database";
 import { env } from "@channelbase/config";
 import type { ChannelBuildProgressEvent } from "@channelbase/shared";
-import { CHANNEL_BUILD_STAGE_LABELS } from "@channelbase/shared";
+import { briefAnswerSchema, briefSlotsSchema, CHANNEL_BUILD_STAGE_LABELS, channelBriefSchema, MAX_BRIEF_ANSWERS } from "@channelbase/shared";
+import { continueInterview, INTERVIEW_LOCALES, startInterview } from "../services/channel-interview.js";
 import { HttpError } from "../plugins/error-handler.js";
 import { getOwnedChannelOrThrow, deriveWorkingTitle } from "../services/channel-service.js";
 import { generateLogoDraft, logoDraftsLeft, saveUploadedLogo, suggestChannelNames } from "../services/channel-onboarding.js";
@@ -15,16 +16,20 @@ import { assertCanBuildChannel } from "../services/channel-limits.js";
 import { assertSpendAllowed } from "../services/spend-guard.js";
 import { channelBuildEta } from "../services/production-eta.js";
 import { UsageRecorder, getAutopilotStatus } from "@channelbase/ai";
-import { withLLMUsage } from "@channelbase/providers";
+import { withLLMUsage, type LLMUsage } from "@channelbase/providers";
 
 const promptSchema = z.string().trim().min(10, "Describe your channel in a bit more detail.").max(2000);
 const channelNameSchema = z.string().trim().min(2, "Give your channel a name.").max(40, "Keep the name under 40 characters.");
 const taglineSchema = z.string().trim().max(90).nullable().optional();
 
+/** The interview's answers; null clears them (e.g. the creator skipped the questions after a new idea). */
+const briefBodySchema = channelBriefSchema.nullable().optional();
+
 const createChannelSchema = z.object({
   prompt: promptSchema,
   name: channelNameSchema.optional(),
   tagline: taglineSchema,
+  brief: briefBodySchema,
 });
 
 const nameSuggestionsBodySchema = z.object({
@@ -32,10 +37,26 @@ const nameSuggestionsBodySchema = z.object({
   exclude: z.array(z.string().max(60)).max(30).default([]),
 });
 
+const interviewLocaleSchema = z.enum(INTERVIEW_LOCALES).catch("en");
+
+const interviewStartSchema = z.object({
+  prompt: promptSchema,
+  locale: interviewLocaleSchema,
+});
+
+const interviewNextSchema = z.object({
+  prompt: promptSchema,
+  locale: interviewLocaleSchema,
+  slots: briefSlotsSchema.default({}),
+  answers: z.array(briefAnswerSchema).max(MAX_BRIEF_ANSWERS).default([]),
+  followUpsAsked: z.number().int().min(0).max(10).default(0),
+});
+
 const updateChannelSchema = z.object({
   prompt: promptSchema.optional(),
   name: channelNameSchema.optional(),
   tagline: taglineSchema,
+  brief: briefBodySchema,
 });
 
 const settingsSchema = z.object({
@@ -82,14 +103,36 @@ export default async function channelRoutes(app: FastifyInstance) {
     return { suggestions };
   });
 
+  /** Records the interview's model calls against the account, like the name ideas. */
+  const recordInterviewUsage = (userId: string) => async (usage: LLMUsage[]) => {
+    for (const u of usage) {
+      await usageRecorder.record({ userId, provider: u.provider, providerModel: u.model, operation: "llm:channel-interview", inputTokens: u.inputTokens, outputTokens: u.outputTokens });
+    }
+  };
+
+  /**
+   * The new-channel interview (see services/channel-interview.ts). Nothing is saved: the web app
+   * keeps the conversation and sends the final brief with the channel.
+   */
+  app.post("/channels/interview/start", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request) => {
+    const { prompt, locale } = interviewStartSchema.parse(request.body);
+    return withLLMUsage(() => startInterview(prompt, locale), recordInterviewUsage(request.user!.id));
+  });
+
+  app.post("/channels/interview/next", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request) => {
+    const body = interviewNextSchema.parse(request.body);
+    return withLLMUsage(() => continueInterview(body), recordInterviewUsage(request.user!.id));
+  });
+
   app.post("/channels", { config: { rateLimit: { max: 20, timeWindow: "1 hour" } } }, async (request, reply) => {
-    const { prompt, name, tagline } = createChannelSchema.parse(request.body);
+    const { prompt, name, tagline, brief } = createChannelSchema.parse(request.body);
     const channel = await prisma.channel.create({
       data: {
         userId: request.user!.id,
         name: name ?? deriveWorkingTitle(prompt),
         tagline: tagline ?? null,
         draftPrompt: prompt,
+        brief: brief ?? undefined,
         status: "DRAFT",
         // The channel runs itself from day one; the creator can switch to manual in Settings.
         approvalMode: "AUTOPILOT",
@@ -103,8 +146,9 @@ export default async function channelRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string };
     const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
     const body = updateChannelSchema.parse(request.body);
-    if (body.prompt && channel.status !== "DRAFT") throw new HttpError(409, "The idea can only be changed before the channel is built.");
-    const updated = await prisma.channel.update({ where: { id: channel.id }, data: { draftPrompt: body.prompt, name: body.name, tagline: body.tagline } });
+    if ((body.prompt || body.brief !== undefined) && channel.status !== "DRAFT") throw new HttpError(409, "The idea can only be changed before the channel is built.");
+    const brief = body.brief === undefined ? undefined : body.brief === null ? Prisma.DbNull : body.brief;
+    const updated = await prisma.channel.update({ where: { id: channel.id }, data: { draftPrompt: body.prompt, name: body.name, tagline: body.tagline, brief } });
     return reply.send({ channel: updated });
   });
 

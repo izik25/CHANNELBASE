@@ -226,6 +226,8 @@ model Channel {
   name         String
   tagline      String?
   draftPrompt  String?
+  /// The creator's answers from the new-channel interview (ChannelBrief in @channelbase/shared).
+  brief        Json?
   status       ChannelStatus @default(DRAFT)
   approvalMode ApprovalMode  @default(AUTOPILOT)
   language     String        @default("en")

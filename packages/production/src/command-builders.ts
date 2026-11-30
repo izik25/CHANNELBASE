@@ -248,21 +248,39 @@ export function buildMusicBedCommand(params: { videoPath: string; musicPath: str
   ];
 }
 
-/** Final pass: optional corner logo (scaled down), optional soft subtitles, web-ready MP4. */
-export function buildFinalizeCommand(params: { videoPath: string; srtPath?: string; logoPath?: string; outputPath: string; maxSeconds?: number }): string[] {
+/**
+ * Burned-in captions, styled like short-form video captions: bold white, black outline, lower
+ * middle. Sizes are in libass's 288-line SRT canvas. DejaVu Sans covers Hebrew, Arabic and
+ * Cyrillic; libass with fribidi lays out right-to-left text.
+ */
+export const BURNED_CAPTION_STYLE = "FontName=DejaVu Sans,Bold=1,FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,Alignment=2,MarginV=28";
+
+/**
+ * Final pass: optional corner logo (scaled down), subtitles, web-ready MP4. Subtitles are a soft
+ * track by default; with `burnSubtitles` they're drawn into the picture instead (YouTube and the
+ * social apps ignore soft tracks inside the file). A burned `srtPath` must be a bare file name in
+ * the ffmpeg run's working directory.
+ */
+export function buildFinalizeCommand(params: { videoPath: string; srtPath?: string; burnSubtitles?: boolean; logoPath?: string; outputPath: string; maxSeconds?: number }): string[] {
   const inputs = ["-i", params.videoPath];
   const maps: string[] = [];
   const codec: string[] = [];
   let next = 1;
+  const burn = Boolean(params.srtPath && params.burnSubtitles);
   let srtIndex: number | undefined;
-  if (params.srtPath) {
+  if (params.srtPath && !burn) {
     inputs.push("-i", params.srtPath);
     srtIndex = next++;
   }
+  const subtitlesFilter = burn ? `subtitles=${params.srtPath}:charenc=UTF-8:force_style='${BURNED_CAPTION_STYLE}'` : undefined;
   if (params.logoPath) {
     inputs.push("-i", params.logoPath);
     const logoIndex = next++;
-    maps.push("-filter_complex", `[${logoIndex}:v]scale=120:-1,format=rgba,colorchannelmixer=aa=0.85[l];[0:v][l]overlay=W-w-24:H-h-24[v]`, "-map", "[v]");
+    const base = subtitlesFilter ? `[0:v]${subtitlesFilter}[s];[s]` : "[0:v]";
+    maps.push("-filter_complex", `[${logoIndex}:v]scale=120:-1,format=rgba,colorchannelmixer=aa=0.85[l];${base}[l]overlay=W-w-24:H-h-24[v]`, "-map", "[v]");
+    codec.push("-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p");
+  } else if (subtitlesFilter) {
+    maps.push("-filter_complex", `[0:v]${subtitlesFilter}[v]`, "-map", "[v]");
     codec.push("-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p");
   } else {
     maps.push("-map", "0:v");

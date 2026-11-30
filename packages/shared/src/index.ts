@@ -2,6 +2,7 @@
 import "./zod-setup.js";
 export * from "./enums.js";
 export * from "./channel-spec.js";
+export * from "./channel-brief.js";
 export * from "./brand.js";
 export * from "./character.js";
 export * from "./world.js";

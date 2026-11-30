@@ -6,7 +6,7 @@ FROM node:22-bookworm-slim AS base
 ENV CI=true
 RUN npm install -g pnpm@9.15.0
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates openssl ffmpeg \
+  && apt-get install -y --no-install-recommends ca-certificates openssl ffmpeg fonts-dejavu-core \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /repo
 

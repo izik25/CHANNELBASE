@@ -192,6 +192,8 @@ export async function generateSceneVoiceAsset(params: {
   sceneId: string;
   text: string;
   voiceId: string;
+  /** Who the voice should sound like when the base voice alone can't (e.g. a child). */
+  voiceCharacter?: string;
   language?: string;
   delivery?: "creator" | "narrator";
   emotion?: string;
@@ -212,6 +214,7 @@ export async function generateSceneVoiceAsset(params: {
     const routed = await providerRouter.generateSpeech({
       text: params.text,
       voiceId: params.voiceId,
+      voiceCharacter: params.voiceCharacter,
       language: params.language,
       delivery: params.delivery,
       emotion: params.emotion,
