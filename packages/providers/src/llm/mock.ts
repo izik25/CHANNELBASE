@@ -1,4 +1,4 @@
-import type { ZodType } from "zod";
+import { z, type ZodType } from "zod";
 import { createLogger } from "@channelbase/logger";
 import type { AnalyzeParams, GenerateStructuredParams, GenerateTextParams, LLMProvider } from "../interfaces.js";
 
@@ -79,73 +79,83 @@ function nextId(prefix: string): string {
   return `${prefix}-mock-${Date.now().toString(36)}-${counter}`;
 }
 
+/** The parts of Zod's JSON Schema export the mock reads. */
+interface JsonSchema {
+  type?: string | string[];
+  properties?: Record<string, JsonSchema>;
+  items?: JsonSchema | JsonSchema[];
+  prefixItems?: JsonSchema[];
+  anyOf?: JsonSchema[];
+  oneOf?: JsonSchema[];
+  allOf?: JsonSchema[];
+  enum?: unknown[];
+  const?: unknown;
+  default?: unknown;
+  minItems?: number;
+  maxItems?: number;
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
+}
+
 /**
- * Walks a Zod schema's runtime shape (via `_def`) and produces a value
- * satisfying it. Covers the subset of Zod used across ChannelSpec and
- * friends: object, array, string, number, boolean, enum, literal, optional,
- * default, nullable, record. Falls back to a labeled placeholder for
- * anything unrecognized so the mock never throws on valid input schemas.
+ * Produces a value satisfying a Zod schema, walking Zod's own JSON Schema export (input side,
+ * so fields with a default can take it) rather than Zod's internals. Covers what ChannelSpec and
+ * friends use: object, array, string, number, boolean, enum, literal, optional, default,
+ * nullable, record, union. Anything else gets a labeled placeholder so the mock never throws.
  */
+function fabricateFromSchema(schema: ZodType<any>, seedWords: string[]): any {
+  const json = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as JsonSchema;
+  return fabricate(json, seedWords, []);
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function fabricateFromSchema(schema: ZodType<any>, seedWords: string[], path: string[] = []): any {
-  const def = (schema as unknown as { _def: Record<string, unknown> })._def;
-  const typeName = def.typeName as string;
+function fabricate(schema: JsonSchema, seedWords: string[], path: string[]): any {
   const label = path[path.length - 1] ?? "value";
   const context = seedWords.length ? seedWords.join(" ") : "channel concept";
 
-  switch (typeName) {
-    case "ZodObject": {
-      const shape = (def.shape as () => Record<string, ZodType<unknown>>)();
+  if (schema.default !== undefined && !(Array.isArray(schema.default) && schema.default.length === 0)) return schema.default;
+  if (schema.const !== undefined) return schema.const;
+  if (schema.enum) {
+    // Inside an array (e.g. `z.array(qualityCheckSchema).length(7)`, each with a `key:
+    // z.enum([...])` field), always picking values[0] would give every element the exact
+    // same enum value — for qualityCheckSchema.key specifically, that means all 7 "quality
+    // checks" fabricate as duplicate "storySimilarity" entries (a real bug this caused: a
+    // React key-collision warning, and a quality review that silently checked the same
+    // thing seven times). Cycling by array index keeps each element distinct instead.
+    const index = nearestArrayIndex(path);
+    return schema.enum[index !== undefined ? index % schema.enum.length : 0];
+  }
+  const union = schema.anyOf ?? schema.oneOf;
+  if (union) {
+    // Nullable fields come out as `anyOf: [T, null]`: fill in the real type.
+    const option = union.find((o) => o.type !== "null") ?? union[0]!;
+    return fabricate(option, seedWords, path);
+  }
+  if (schema.allOf?.length) return fabricate(schema.allOf[0]!, seedWords, path);
+
+  const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== "null") : schema.type;
+  switch (type) {
+    case "object": {
       const out: Record<string, unknown> = {};
-      for (const key of Object.keys(shape)) {
-        out[key] = fabricateFromSchema(shape[key]!, seedWords, [...path, key]);
-      }
+      for (const [key, value] of Object.entries(schema.properties ?? {})) out[key] = fabricate(value, seedWords, [...path, key]);
       return out;
     }
-    case "ZodArray": {
-      const exactLength = (def.exactLength as { value: number } | null)?.value;
-      const minLength = (def.minLength as { value: number } | null)?.value;
+    case "array": {
+      if (schema.prefixItems) return schema.prefixItems.map((item, i) => fabricate(item, seedWords, [...path, `${label}[${i}]`]));
       const heuristicCount = /^(scenes|items|characters|characterIds)$/i.test(label) ? 2 : 1;
-      const count = exactLength ?? Math.max(minLength ?? 0, heuristicCount);
-      return Array.from({ length: count }, (_, i) =>
-        fabricateFromSchema(def.type as ZodType<unknown>, seedWords, [...path, `${label}[${i}]`]),
-      );
+      const count = Math.min(schema.maxItems ?? Infinity, Math.max(schema.minItems ?? 0, heuristicCount));
+      const items = Array.isArray(schema.items) ? schema.items[0] : schema.items;
+      return Array.from({ length: count }, (_, i) => (items ? fabricate(items, seedWords, [...path, `${label}[${i}]`]) : `mock-${label}-${nextId("val")}`));
     }
-    case "ZodString":
+    case "string":
       return fabricateString(label, context);
-    case "ZodNumber":
-      return fabricateNumber(label, def, path);
-    case "ZodBoolean":
+    case "number":
+    case "integer":
+      return fabricateNumber(label, schema, path);
+    case "boolean":
       return /disallow|forbidden|explicit/i.test(label) ? false : true;
-    case "ZodEnum": {
-      const values = def.values as string[];
-      // Inside an array (e.g. `z.array(qualityCheckSchema).length(7)`, each with a `key:
-      // z.enum([...])` field), always picking values[0] would give every element the exact
-      // same enum value — for qualityCheckSchema.key specifically, that means all 7 "quality
-      // checks" fabricate as duplicate "storySimilarity" entries (a real bug this caused: a
-      // React key-collision warning, and a quality review that silently checked the same
-      // thing seven times). Cycling by array index keeps each element distinct instead.
-      const index = nearestArrayIndex(path);
-      return values[index !== undefined ? index % values.length : 0];
-    }
-    case "ZodLiteral":
-      return def.value;
-    case "ZodOptional":
-    case "ZodNullable":
-      return fabricateFromSchema(def.innerType as ZodType<unknown>, seedWords, path);
-    case "ZodDefault": {
-      const defaultVal = (def.defaultValue as () => unknown)();
-      if (Array.isArray(defaultVal) && defaultVal.length === 0) {
-        return fabricateFromSchema(def.innerType as ZodType<unknown>, seedWords, path);
-      }
-      return defaultVal;
-    }
-    case "ZodRecord":
-      return {};
-    case "ZodUnion": {
-      const options = def.options as ZodType<unknown>[];
-      return fabricateFromSchema(options[0]!, seedWords, path);
-    }
     default:
       return `mock-${label}-${nextId("val")}`;
   }
@@ -183,15 +193,12 @@ function nearestArrayIndex(path: string[]): number | undefined {
   return undefined;
 }
 
-function fabricateNumber(label: string, def: Record<string, unknown>, path: string[]): number {
+function fabricateNumber(label: string, schema: JsonSchema, path: string[]): number {
   const lower = label.toLowerCase();
-  const checks = (def.checks as Array<{ kind: string; value?: number; inclusive?: boolean }>) ?? [];
-  const minCheck = checks.find((c) => c.kind === "min");
-  const maxCheck = checks.find((c) => c.kind === "max");
-  // A `.positive()`/exclusive `.min()` constraint reports value:0 with inclusive:false —
-  // returning 0 would fail validation, so bump past it.
-  const min = minCheck?.value === undefined ? undefined : minCheck.inclusive === false ? minCheck.value + 1 : minCheck.value;
-  const max = maxCheck?.value === undefined ? undefined : maxCheck.inclusive === false ? maxCheck.value - 1 : maxCheck.value;
+  // A `.positive()`/exclusive `.min()` constraint is an exclusive bound — returning it
+  // would fail validation, so bump past it.
+  const min = schema.exclusiveMinimum !== undefined ? schema.exclusiveMinimum + 1 : schema.minimum;
+  const max = schema.exclusiveMaximum !== undefined ? schema.exclusiveMaximum - 1 : schema.maximum;
 
   const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n));
 

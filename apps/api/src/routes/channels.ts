@@ -118,7 +118,7 @@ export default async function channelRoutes(app: FastifyInstance) {
     return { logo, draftsLeft };
   });
 
-  app.post("/channels/:id/logo/generate", { config: { rateLimit: { max: 6, timeWindow: "1 minute" } } }, async (request) => {
+  app.post("/channels/:id/logo/generate", { preHandler: [app.requireVerifiedEmail], config: { rateLimit: { max: 6, timeWindow: "1 minute" } } }, async (request) => {
     const { id } = request.params as { id: string };
     const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
     await assertSpendAllowed(request.user!);
@@ -153,7 +153,7 @@ export default async function channelRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
-  app.post("/channels/:id/build", async (request, reply) => {
+  app.post("/channels/:id/build", { preHandler: [app.requireVerifiedEmail] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const channel = await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
     if (!channel.draftPrompt) throw new HttpError(400, "This channel has no pending prompt to build from.");
@@ -352,7 +352,7 @@ export default async function channelRoutes(app: FastifyInstance) {
     return { episodes };
   });
 
-  app.post("/channels/:id/episodes", async (request, reply) => {
+  app.post("/channels/:id/episodes", { preHandler: [app.requireVerifiedEmail] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
     const body = createEpisodeSchema.parse(request.body);

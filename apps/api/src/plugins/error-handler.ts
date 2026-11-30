@@ -1,6 +1,6 @@
 import fp from "fastify-plugin";
 import type { FastifyError, FastifyInstance } from "fastify";
-import { ZodError } from "zod";
+import { ZodError, z } from "zod";
 import { InsufficientCreditsError } from "@channelbase/ai";
 import { createLogger } from "@channelbase/logger";
 import { scrubUrl } from "../lib/log-safety.js";
@@ -24,7 +24,7 @@ export { HttpError };
 async function errorHandlerPlugin(app: FastifyInstance) {
   app.setErrorHandler((error: FastifyError | Error, request, reply) => {
     if (error instanceof ZodError) {
-      return reply.code(400).send({ error: "Validation failed.", details: error.flatten() });
+      return reply.code(400).send({ error: "Validation failed.", details: z.flattenError(error) });
     }
     if (error instanceof HttpError) {
       return reply.code(error.statusCode).send({ error: error.message, ...(error.code && { code: error.code }) });

@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "echo 'no lint configured'",
     "test": "echo 'no tests'",
-    "clean": "rimraf dist",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
     "db:generate": "prisma generate",
     "db:migrate": "dotenv -e ../../.env -- prisma migrate dev",
     "db:deploy": "dotenv -e ../../.env -- prisma migrate deploy",
@@ -28,7 +28,6 @@
     "dotenv-cli": "^7.4.4",
     "prisma": "^6.1.0",
     "typescript": "^5.7.2",
-    "rimraf": "^6.0.1",
     "tsx": "^4.19.2"
   },
   "prisma": {

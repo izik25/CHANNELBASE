@@ -93,6 +93,10 @@ export function I18nProvider({
             return t.errors.channelLimitReached;
           case "PRODUCTION_PAUSED":
             return t.errors.productionPaused;
+          case "EMAIL_NOT_VERIFIED":
+            return t.verifyEmail.required;
+          case "VERIFY_LINK_INVALID":
+            return t.verifyEmail.invalidBody;
           case "RESET_LINK_INVALID":
             return t.auth.resetInvalid;
           case "EMAIL_UNAVAILABLE":

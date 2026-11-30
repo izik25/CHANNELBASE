@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Check, Copy, Download, ExternalLink, Loader2, RefreshCw, X, Youtube } from "lucide-react";
-import { api, ApiError, authenticatedApiUrl } from "@/lib/api-client";
+import { api, ApiError, apiUrl } from "@/lib/api-client";
 import { useApiData } from "@/lib/hooks";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -114,7 +114,7 @@ export default function ChannelYouTubePage() {
   }, [account?.status]);
 
   const connect = () => {
-    window.location.href = authenticatedApiUrl(`/channels/${params.id}/youtube/connect`);
+    window.location.href = apiUrl(`/channels/${params.id}/youtube/connect`);
   };
 
   async function disconnect() {

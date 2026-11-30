@@ -1,95 +1,117 @@
-import type { ZodTypeAny } from "zod";
+import { z } from "zod";
 
 /**
- * Renders a Zod (v3) schema as a compact TypeScript-style type for an LLM prompt, so a real
+ * Renders a Zod schema as a compact TypeScript-style type for an LLM prompt, so a real
  * model knows the exact JSON shape to return: field names, nesting, enum values, which
  * fields are optional and array/string minimums. Without it the model only hears "return
  * JSON" and invents its own field names, which then fail validation.
+ *
+ * Built on Zod's own JSON Schema export (input side, since the model writes the input that
+ * gets parsed: fields with a default are optional), so it never reads Zod's internals.
  */
-export function describeSchema(schema: ZodTypeAny): string {
-  return render(schema, 0);
+export function describeSchema(schema: z.ZodType): string {
+  const json = z.toJSONSchema(schema, {
+    io: "input",
+    // Transforms, dates and the like can't be expressed in JSON Schema; describe them loosely
+    // instead of throwing.
+    unrepresentable: "any",
+    override: (ctx) => {
+      if (ctx.zodSchema._zod.def.type === "date") Object.assign(ctx.jsonSchema, { type: "string", format: "date" });
+    },
+  }) as JsonSchema;
+  return render(json, 0);
 }
 
-function render(schema: ZodTypeAny, depth: number): string {
-  const def = (schema as { _def: Record<string, any> })._def;
+interface JsonSchema {
+  type?: string | string[];
+  description?: string;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema | JsonSchema[];
+  prefixItems?: JsonSchema[];
+  additionalProperties?: JsonSchema | boolean;
+  anyOf?: JsonSchema[];
+  oneOf?: JsonSchema[];
+  allOf?: JsonSchema[];
+  enum?: unknown[];
+  const?: unknown;
+  minItems?: number;
+  maxItems?: number;
+  minLength?: number;
+  maxLength?: number;
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
+  format?: string;
+  pattern?: string;
+  $ref?: string;
+}
+
+const FORMATS: Record<string, string> = { uri: "URL", email: "email", "date-time": "ISO datetime", date: "ISO date" };
+
+function render(schema: JsonSchema, depth: number): string {
+  const desc = schema.description ? ` /* ${schema.description} */` : "";
+  return renderType(schema, depth) + desc;
+}
+
+function renderType(schema: JsonSchema, depth: number): string {
   const pad = "  ".repeat(depth + 1);
   const close = "  ".repeat(depth);
-  const desc = typeof schema.description === "string" ? ` /* ${schema.description} */` : "";
 
-  switch (def.typeName) {
-    case "ZodObject": {
-      const shape = typeof def.shape === "function" ? def.shape() : def.shape;
-      const fields = Object.entries(shape as Record<string, ZodTypeAny>).map(([key, value]) => {
-        const optional = isOptional(value);
-        return `${pad}${key}${optional ? "?" : ""}: ${render(unwrapOptional(value), depth + 1)};`;
-      });
-      return `{\n${fields.join("\n")}\n${close}}${desc}`;
+  if (schema.$ref) return "any";
+  if (schema.const !== undefined) return JSON.stringify(schema.const);
+  if (schema.enum) return schema.enum.map((v) => JSON.stringify(v)).join(" | ");
+
+  const union = schema.anyOf ?? schema.oneOf;
+  if (union) return union.map((option) => render(option, depth)).join(" | ");
+  if (schema.allOf?.length === 1) return render(schema.allOf[0]!, depth);
+
+  const type = Array.isArray(schema.type) ? schema.type : schema.type ? [schema.type] : [];
+  if (type.length > 1) return type.map((t) => renderType({ ...schema, type: t }, depth)).join(" | ");
+
+  switch (type[0]) {
+    case "object": {
+      const properties = schema.properties ?? {};
+      if (!Object.keys(properties).length && schema.additionalProperties && typeof schema.additionalProperties === "object") {
+        return `Record<string, ${render(schema.additionalProperties, depth)}>`;
+      }
+      const required = new Set(schema.required ?? []);
+      const fields = Object.entries(properties).map(([key, value]) => `${pad}${key}${required.has(key) ? "" : "?"}: ${render(value, depth + 1)};`);
+      return `{\n${fields.join("\n")}\n${close}}`;
     }
-    case "ZodArray": {
-      const min = def.minLength?.value;
-      const max = def.maxLength?.value;
-      const bounds = [min !== undefined ? `at least ${min}` : "", max !== undefined ? `at most ${max}` : ""].filter(Boolean).join(", ");
-      return `Array<${render(def.type, depth)}>${bounds ? ` /* ${bounds} items */` : ""}${desc}`;
+    case "array": {
+      if (schema.prefixItems) return `[${schema.prefixItems.map((item) => render(item, depth)).join(", ")}]`;
+      const items = Array.isArray(schema.items) ? `[${schema.items.map((item) => render(item, depth)).join(", ")}]` : `Array<${schema.items ? render(schema.items, depth) : "any"}>`;
+      const bounds = [schema.minItems ? `at least ${schema.minItems}` : "", schema.maxItems !== undefined ? `at most ${schema.maxItems}` : ""].filter(Boolean).join(", ");
+      return `${items}${bounds ? ` /* ${bounds} items */` : ""}`;
     }
-    case "ZodString": {
-      const checks = (def.checks ?? []) as { kind: string; value?: number }[];
-      const notes = checks
-        .map((c) => (c.kind === "min" && c.value ? `min ${c.value} chars` : c.kind === "max" ? `max ${c.value} chars` : c.kind === "url" ? "URL" : c.kind === "email" ? "email" : c.kind === "datetime" ? "ISO datetime" : c.kind === "regex" ? "pattern" : ""))
-        .filter(Boolean);
-      return `string${notes.length ? ` /* ${notes.join(", ")} */` : ""}${desc}`;
+    case "string": {
+      const notes = [
+        schema.minLength ? `min ${schema.minLength} chars` : "",
+        schema.maxLength !== undefined ? `max ${schema.maxLength} chars` : "",
+        schema.format ? (FORMATS[schema.format] ?? schema.format) : "",
+        schema.pattern && !schema.format ? "pattern" : "",
+      ].filter(Boolean);
+      return `string${notes.length ? ` /* ${notes.join(", ")} */` : ""}`;
     }
-    case "ZodNumber": {
-      const checks = (def.checks ?? []) as { kind: string; value?: number; inclusive?: boolean }[];
-      const notes = checks.map((c) => (c.kind === "int" ? "integer" : c.kind === "min" ? `${c.inclusive === false ? ">" : ">="} ${c.value}` : c.kind === "max" ? `${c.inclusive === false ? "<" : "<="} ${c.value}` : "")).filter(Boolean);
-      return `number${notes.length ? ` /* ${notes.join(", ")} */` : ""}${desc}`;
+    case "number":
+    case "integer": {
+      const notes = [
+        type[0] === "integer" ? "integer" : "",
+        // .int() adds the safe-integer range on its own; that's noise for the model.
+        schema.minimum !== undefined && schema.minimum !== Number.MIN_SAFE_INTEGER ? `>= ${schema.minimum}` : "",
+        schema.exclusiveMinimum !== undefined ? `> ${schema.exclusiveMinimum}` : "",
+        schema.maximum !== undefined && schema.maximum !== Number.MAX_SAFE_INTEGER ? `<= ${schema.maximum}` : "",
+        schema.exclusiveMaximum !== undefined ? `< ${schema.exclusiveMaximum}` : "",
+      ].filter(Boolean);
+      return `number${notes.length ? ` /* ${notes.join(", ")} */` : ""}`;
     }
-    case "ZodBoolean":
-      return `boolean${desc}`;
-    case "ZodDate":
-      return `string /* ISO date */${desc}`;
-    case "ZodEnum":
-      return (def.values as string[]).map((v) => JSON.stringify(v)).join(" | ") + desc;
-    case "ZodNativeEnum":
-      return Object.values(def.values as Record<string, string | number>)
-        .filter((v) => typeof v === "string")
-        .map((v) => JSON.stringify(v))
-        .join(" | ");
-    case "ZodLiteral":
-      return JSON.stringify(def.value);
-    case "ZodUnion":
-    case "ZodDiscriminatedUnion": {
-      const options = (Array.isArray(def.options) ? def.options : [...(def.options as Map<unknown, ZodTypeAny>).values()]) as ZodTypeAny[];
-      return options.map((o) => render(o, depth)).join(" | ");
-    }
-    case "ZodRecord":
-      return `Record<string, ${render(def.valueType, depth)}>`;
-    case "ZodTuple":
-      return `[${(def.items as ZodTypeAny[]).map((i) => render(i, depth)).join(", ")}]`;
-    case "ZodOptional":
-    case "ZodDefault":
-      return render(def.innerType, depth);
-    case "ZodNullable":
-      return `${render(def.innerType, depth)} | null`;
-    case "ZodEffects":
-      return render(def.schema, depth);
-    case "ZodPipeline":
-      return render(def.in, depth);
-    case "ZodLazy":
-      return render(def.getter(), depth);
-    case "ZodBranded":
-    case "ZodReadonly":
-    case "ZodCatch":
-      return render(def.type ?? def.innerType, depth);
+    case "boolean":
+      return "boolean";
+    case "null":
+      return "null";
     default:
       return "any";
   }
-}
-
-function isOptional(schema: ZodTypeAny): boolean {
-  const name = (schema as { _def: { typeName: string } })._def.typeName;
-  return name === "ZodOptional" || name === "ZodDefault";
-}
-
-function unwrapOptional(schema: ZodTypeAny): ZodTypeAny {
-  return schema;
 }

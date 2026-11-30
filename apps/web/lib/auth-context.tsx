@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { api, setToken } from "./api-client";
+import { api } from "./api-client";
 import { trackSignUp } from "./analytics";
 
 /** This billing period's video allowance; null when the user has no plan. */
@@ -20,6 +20,8 @@ export interface CurrentUser {
   email: string;
   name: string | null;
   role: "USER" | "ADMIN";
+  /** False until the emailed link is opened; building and producing need it. */
+  emailVerified: boolean;
   creditBalance: number;
   createdAt: string;
   videoQuota: VideoQuota | null;
@@ -63,8 +65,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = React.useCallback(
     async (email: string, password: string) => {
-      const result = await api.post<{ accessToken: string; user: CurrentUser }>("/auth/login", { email, password });
-      setToken(result.accessToken);
+      // The API sets the session cookie.
+      await api.post("/auth/login", { email, password });
       await refresh();
     },
     [refresh],
@@ -72,8 +74,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const register = React.useCallback(
     async (email: string, password: string, name?: string) => {
-      const result = await api.post<{ accessToken: string; user: CurrentUser }>("/auth/register", { email, password, name });
-      setToken(result.accessToken);
+      // The confirmation email goes out in the language the page is shown in.
+      const locale = document.documentElement.lang || undefined;
+      await api.post("/auth/register", { email, password, name, locale });
       await refresh();
       // Only fires if the visitor allowed analytics/advertising cookies (lib/analytics.ts).
       trackSignUp("email");
@@ -83,7 +86,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = React.useCallback(async () => {
     await api.post("/auth/logout").catch(() => undefined);
-    setToken(null);
     setUser(null);
   }, []);
 

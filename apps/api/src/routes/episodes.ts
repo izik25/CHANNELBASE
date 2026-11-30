@@ -89,7 +89,7 @@ export default async function episodeRoutes(app: FastifyInstance) {
     return reply.code(202).send({ jobRunId: jobRun.id });
   });
 
-  app.post("/episodes/:id/generate", async (request, reply) => {
+  app.post("/episodes/:id/generate", { preHandler: [app.requireVerifiedEmail] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const episode = await getOwnedEpisodeOrThrow(id, request.user!.id, request.user!.role);
     const inProgress = `Episode is already in progress or complete (status: ${episode.status}).`;
@@ -122,7 +122,7 @@ export default async function episodeRoutes(app: FastifyInstance) {
   });
 
   // Every regeneration is a paid provider call.
-  app.post("/episodes/:id/assets/:assetId/regenerate", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
+  app.post("/episodes/:id/assets/:assetId/regenerate", { preHandler: [app.requireVerifiedEmail], config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
     const { id, assetId } = request.params as { id: string; assetId: string };
     await getOwnedEpisodeOrThrow(id, request.user!.id, request.user!.role);
     const asset = await prisma.asset.findUnique({ where: { id: assetId } });

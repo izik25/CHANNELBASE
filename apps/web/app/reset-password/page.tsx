@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
-import { api, ApiError, setToken } from "@/lib/api-client";
+import { api, ApiError } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n/provider";
 import { AuthCard } from "@/components/auth-card";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -39,8 +39,7 @@ export default function ResetPasswordPage() {
     setSaving(true);
     try {
       await api.post("/auth/reset-password", { token: state.token, password });
-      // Every session was revoked, including one in this browser.
-      setToken(null);
+      // Every session was revoked, including this browser's (the API cleared its cookie).
       setState({ kind: "done" });
     } catch (err) {
       const code = err instanceof ApiError ? (err.details as { code?: string } | undefined)?.code : undefined;

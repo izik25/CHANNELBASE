@@ -1,4 +1,4 @@
-import type { ZodType, ZodTypeDef } from "zod";
+import type { ZodType } from "zod";
 import type { DirectorSpec, GenerationResult } from "@channelbase/shared";
 
 /**
@@ -27,7 +27,7 @@ export interface GenerateStructuredParams<T> {
   // Output type (defaults applied, fields required) — pinning Input=Output=T here would
   // make TS infer T from the looser Input type instead, silently turning required fields
   // optional on the returned value. See docs/ARCHITECTURE.md if this trips you up again.
-  schema: ZodType<T, ZodTypeDef, any>;
+  schema: ZodType<T, any>;
   maxTokens?: number;
   temperature?: number;
 }

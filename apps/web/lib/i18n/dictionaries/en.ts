@@ -634,6 +634,20 @@ export const en = {
     channelLimitReached: "You've reached the number of channels your plan includes.",
     productionPaused: "Video production is paused for a short while. Please try again later.",
   },
+
+  verifyEmail: {
+    bannerTitle: "Confirm your email",
+    bannerBody: "We sent a link to {email}. Confirm it to build your channel and make videos.",
+    resend: "Send the link again",
+    resent: "Sent. Check your inbox, and the spam folder too.",
+    required: "Confirm your email address first. We sent you a link, or you can send a new one from the banner at the top of your dashboard.",
+    checking: "Confirming your email…",
+    doneTitle: "Your email is confirmed",
+    doneBody: "You're all set. You can build your channel now.",
+    goDashboard: "Go to the dashboard",
+    invalidTitle: "This link didn't work",
+    invalidBody: "It may have expired or already been used. Sign in and send a new link from your dashboard.",
+  },
 };
 
 export type Dictionary = typeof en;

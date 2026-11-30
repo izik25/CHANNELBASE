@@ -2,7 +2,16 @@
 export const EMAIL_LOCALES = ["en", "he", "ru", "ar", "fr"] as const;
 export type EmailLocale = (typeof EMAIL_LOCALES)[number];
 
-const TEXT: Record<EmailLocale, { subject: string; intro: string; button: string; ignore: string; dir: "ltr" | "rtl" }> = {
+/** The copy of a one-button email (reset link, confirm link). */
+export interface ActionEmailText {
+  subject: string;
+  intro: string;
+  button: string;
+  ignore: string;
+  dir: "ltr" | "rtl";
+}
+
+const TEXT: Record<EmailLocale, ActionEmailText> = {
   en: {
     subject: "Reset your ChannelBase password",
     intro: "We received a request to reset the password for your ChannelBase account. This link works once and expires in 1 hour.",
@@ -43,7 +52,11 @@ const TEXT: Record<EmailLocale, { subject: string; intro: string; button: string
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function passwordResetEmail(locale: EmailLocale, link: string) {
-  const t = TEXT[locale];
+  return actionEmail(TEXT[locale], link);
+}
+
+/** Renders a branded email with one button leading to `link`, as HTML and plain text. */
+export function actionEmail(t: ActionEmailText, link: string) {
   const href = escapeHtml(link);
   const html = `<!doctype html><html dir="${t.dir}"><body style="margin:0;padding:24px;background:#f6f6fb;font-family:Arial,Helvetica,sans-serif;color:#1c1c28">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">

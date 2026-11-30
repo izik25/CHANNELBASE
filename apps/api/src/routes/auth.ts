@@ -10,11 +10,13 @@ import { HttpError } from "../plugins/error-handler.js";
 import { recordAuditLog } from "../lib/audit.js";
 import { exchangeGoogleCode, googleAuthorizationUrl, isGoogleConfigured, type GoogleIdentity } from "../lib/social-login.js";
 import { OAUTH_STATE_TTL_SECONDS, oauthCookieAttrs, readCookie } from "../lib/oauth-state.js";
+import { SESSION_TTL_SECONDS, clearSessionCookie, setSessionCookie } from "../lib/session-cookie.js";
 import { getVideoQuota } from "../services/subscription-service.js";
 import { emailConfigured, sendEmail } from "../lib/mailer.js";
-import { EMAIL_LOCALES, passwordResetEmail } from "../lib/password-reset-email.js";
+import { EMAIL_LOCALES, passwordResetEmail, type EmailLocale } from "../lib/password-reset-email.js";
+import { emailVerificationEmail } from "../lib/email-verification-email.js";
 
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
 const SIGNUP_BONUS_CREDITS = 200;
 const OAUTH_STATE_COOKIE = "cb_oauth_state";
 const OAUTH_STATE_COOKIE_ATTRS = oauthCookieAttrs();
@@ -24,7 +26,15 @@ const registerSchema = z.object({
   // bcrypt only reads the first 72 bytes; the cap also keeps hashing cheap to request.
   password: z.string().min(8, "Password must be at least 8 characters.").max(200),
   name: z.string().trim().min(1).max(100).optional(),
+  locale: z.enum(EMAIL_LOCALES).optional(),
 });
+
+/** A confirm-your-email link works for two days. */
+const VERIFY_TTL_MS = 2 * 24 * 60 * 60 * 1000;
+const VERIFY_LINK_INVALID = "This confirmation link is invalid or has expired. Send a new one from your dashboard.";
+
+const verifySchema = z.object({ token: z.string().min(20).max(200) });
+const resendSchema = z.object({ locale: z.enum(EMAIL_LOCALES).optional() });
 
 /** A reset link works for an hour. */
 const RESET_TTL_MS = 60 * 60 * 1000;
@@ -71,7 +81,21 @@ async function createSession(userId: string, role: "USER" | "ADMIN", userAgent?:
   return accessToken;
 }
 
-async function createUser(data: { email: string; passwordHash?: string; name?: string | null; googleId?: string }, ipAddress?: string) {
+/**
+ * Emails a fresh single-use confirmation link (voiding older ones). Not awaited by callers that
+ * must answer quickly; failures are logged, and the user can ask for another link.
+ */
+async function sendVerificationEmail(user: { id: string; email: string }, locale: EmailLocale): Promise<void> {
+  const token = crypto.randomBytes(32).toString("base64url");
+  await prisma.$transaction([
+    prisma.emailVerificationToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() } }),
+    prisma.emailVerificationToken.create({ data: { userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + VERIFY_TTL_MS) } }),
+  ]);
+  // In the fragment, so the token never reaches server logs or Referer headers.
+  await sendEmail({ to: user.email, ...emailVerificationEmail(locale, `${env.APP_URL}/verify-email#token=${token}`) });
+}
+
+async function createUser(data: { email: string; passwordHash?: string; name?: string | null; googleId?: string; emailVerifiedAt?: Date }, ipAddress?: string) {
   const user = await prisma.user.create({ data });
   await new CreditService().grant(user.id, SIGNUP_BONUS_CREDITS, "SUBSCRIPTION_GRANT", "Welcome credits");
   await recordAuditLog({ userId: user.id, action: "user.register", entityType: "User", entityId: user.id, ipAddress, metadata: { via: data.googleId ? "google" : "password" } });
@@ -95,18 +119,18 @@ async function findOrCreateGoogleUser(identity: GoogleIdentity, ipAddress?: stri
   const existing = await findUserByEmail(email);
   if (existing?.deletedAt) throw new HttpError(403, "This account has been closed.");
   if (existing) {
-    // Sign-up never verifies the email, so anyone could have registered this address with a password
-    // before its real owner arrived. Google just proved who owns it: drop the unverified password and
+    // Anyone could have registered this address with a password before its real owner arrived
+    // (and older accounts never confirmed their email). Google just proved who owns it: drop the password and
     // sign out every other session, so a squatter can't keep a way into the owner's account.
     // (The owner can set a password again with "Forgot password?".)
     const [user] = await prisma.$transaction([
-      prisma.user.update({ where: { id: existing.id }, data: { googleId: identity.googleId, name: existing.name ?? identity.name, passwordHash: null } }),
+      prisma.user.update({ where: { id: existing.id }, data: { googleId: identity.googleId, name: existing.name ?? identity.name, passwordHash: null, emailVerifiedAt: existing.emailVerifiedAt ?? new Date() } }),
       prisma.session.deleteMany({ where: { userId: existing.id } }),
     ]);
     await recordAuditLog({ userId: existing.id, action: "user.google_linked", entityType: "User", entityId: existing.id, ipAddress, metadata: { hadPassword: Boolean(existing.passwordHash) } });
     return { user, created: false };
   }
-  return { user: await createUser({ email, name: identity.name, googleId: identity.googleId }, ipAddress), created: true };
+  return { user: await createUser({ email, name: identity.name, googleId: identity.googleId, emailVerifiedAt: new Date() }, ipAddress), created: true };
 }
 
 export default async function authRoutes(app: FastifyInstance) {
@@ -118,9 +142,14 @@ export default async function authRoutes(app: FastifyInstance) {
 
     const passwordHash = await hashPassword(body.password);
     const user = await createUser({ email: body.email, passwordHash, name: body.name }, request.ip);
+    if (emailConfigured()) {
+      void sendVerificationEmail(user, body.locale ?? "en").catch((err: Error) =>
+        request.log.error({ err: err.message, userId: user.id }, "verification email failed"),
+      );
+    }
 
-    const accessToken = await createSession(user.id, user.role, request.headers["user-agent"], request.ip);
-    return reply.code(201).send({ accessToken, user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+    setSessionCookie(reply, await createSession(user.id, user.role, request.headers["user-agent"], request.ip));
+    return reply.code(201).send({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
   });
 
   // Password guessing is throttled per IP (the global limit alone would allow ~12,000 tries an hour).
@@ -132,13 +161,26 @@ export default async function authRoutes(app: FastifyInstance) {
       throw new HttpError(401, "Invalid email or password.");
     }
 
-    const accessToken = await createSession(user.id, user.role, request.headers["user-agent"], request.ip);
+    setSessionCookie(reply, await createSession(user.id, user.role, request.headers["user-agent"], request.ip));
     await recordAuditLog({ userId: user.id, action: "user.login", entityType: "User", entityId: user.id, ipAddress: request.ip });
-    return reply.send({ accessToken, user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+    return reply.send({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
   });
 
-  app.post("/auth/logout", { onRequest: [app.authenticate] }, async (request, reply) => {
-    await prisma.session.delete({ where: { id: request.user!.sessionId } }).catch(() => undefined);
+  // Clears the cookie even when the session is already gone, so a stale cookie can't linger.
+  app.post("/auth/logout", async (request, reply) => {
+    await app.identify(request);
+    if (request.user) await prisma.session.delete({ where: { id: request.user.sessionId } }).catch(() => undefined);
+    clearSessionCookie(reply);
+    return reply.send({ ok: true });
+  });
+
+  /**
+   * One-time move for browsers signed in before sessions moved to a cookie: the web app sends the
+   * token it still has in localStorage as a Bearer header, gets the cookie, and deletes its copy.
+   */
+  app.post("/auth/session", { onRequest: [app.authenticate] }, async (request, reply) => {
+    const header = request.headers.authorization;
+    if (header?.startsWith("Bearer ")) setSessionCookie(reply, header.slice("Bearer ".length));
     return reply.send({ ok: true });
   });
 
@@ -153,6 +195,8 @@ export default async function authRoutes(app: FastifyInstance) {
       email: user.email,
       name: user.name,
       role: user.role,
+      // Without email sending nobody could confirm, so the requirement is off (plugins/auth.ts).
+      emailVerified: Boolean(user.emailVerifiedAt) || !emailConfigured(),
       creditBalance: Number(wallet.balance),
       createdAt: user.createdAt,
       videoQuota,
@@ -190,7 +234,7 @@ export default async function authRoutes(app: FastifyInstance) {
   });
 
   /** Sets a new password from a reset link, then signs the account out everywhere. */
-  app.post("/auth/reset-password", { config: { rateLimit: { max: 10, timeWindow: "1 hour" } } }, async (request) => {
+  app.post("/auth/reset-password", { config: { rateLimit: { max: 10, timeWindow: "1 hour" } } }, async (request, reply) => {
     const body = resetSchema.parse(request.body);
     const record = await prisma.passwordResetToken.findUnique({ where: { tokenHash: sha256(body.token) } });
     if (!record || record.usedAt || record.expiresAt < new Date()) throw new HttpError(400, RESET_LINK_INVALID, "RESET_LINK_INVALID");
@@ -202,9 +246,42 @@ export default async function authRoutes(app: FastifyInstance) {
 
     await prisma.$transaction([
       prisma.user.update({ where: { id: record.userId }, data: { passwordHash } }),
+      // The reset link reached the inbox, which proves the address too.
+      prisma.user.updateMany({ where: { id: record.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } }),
       prisma.session.deleteMany({ where: { userId: record.userId } }),
     ]);
     await recordAuditLog({ userId: record.userId, action: "user.password_reset", entityType: "User", entityId: record.userId, ipAddress: request.ip });
+    clearSessionCookie(reply);
+    return { ok: true };
+  });
+
+  /**
+   * The link from the confirmation email. Public, since it may be opened in another browser or
+   * on a phone where the user isn't signed in.
+   */
+  app.post("/auth/verify-email", { config: { rateLimit: { max: 20, timeWindow: "1 hour" } } }, async (request) => {
+    const body = verifySchema.parse(request.body);
+    const record = await prisma.emailVerificationToken.findUnique({ where: { tokenHash: sha256(body.token) } });
+    if (!record || record.usedAt || record.expiresAt < new Date()) throw new HttpError(400, VERIFY_LINK_INVALID, "VERIFY_LINK_INVALID");
+    const claimed = await prisma.emailVerificationToken.updateMany({ where: { id: record.id, usedAt: null }, data: { usedAt: new Date() } });
+    if (claimed.count === 0) throw new HttpError(400, VERIFY_LINK_INVALID, "VERIFY_LINK_INVALID");
+    await prisma.user.updateMany({ where: { id: record.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } });
+    await recordAuditLog({ userId: record.userId, action: "user.email_verified", entityType: "User", entityId: record.userId, ipAddress: request.ip });
+    return { ok: true };
+  });
+
+  /** "Send the link again" from the dashboard banner. */
+  app.post("/auth/resend-verification", { onRequest: [app.authenticate], config: { rateLimit: { max: 5, timeWindow: "1 hour" } } }, async (request) => {
+    const body = resendSchema.parse(request.body ?? {});
+    if (!emailConfigured()) throw new HttpError(503, "Email is not available right now.", "EMAIL_UNAVAILABLE");
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: request.user!.id } });
+    if (user.emailVerifiedAt) return { ok: true, alreadyVerified: true };
+    try {
+      await sendVerificationEmail(user, body.locale ?? "en");
+    } catch (err) {
+      request.log.error({ err: (err as Error).message, userId: user.id }, "verification email failed");
+      throw new HttpError(502, "We couldn't send the email right now. Please try again in a few minutes.", "EMAIL_SEND_FAILED");
+    }
     return { ok: true };
   });
 
@@ -234,11 +311,10 @@ export default async function authRoutes(app: FastifyInstance) {
     try {
       const identity = await exchangeGoogleCode(code, expectedState);
       const { user, created } = await findOrCreateGoogleUser(identity, request.ip);
-      const accessToken = await createSession(user.id, user.role, request.headers["user-agent"], request.ip);
+      setSessionCookie(reply, await createSession(user.id, user.role, request.headers["user-agent"], request.ip));
       await recordAuditLog({ userId: user.id, action: "user.login", entityType: "User", entityId: user.id, ipAddress: request.ip, metadata: { via: "google" } });
-      // Token goes in the URL fragment so it never reaches server logs or Referer headers.
       // `new=1` lets the web app count a Google sign-up (not a sign-in) for ads/analytics measurement.
-      return reply.redirect(`${env.APP_URL}/auth/callback#token=${encodeURIComponent(accessToken)}${created ? "&new=1" : ""}`);
+      return reply.redirect(`${env.APP_URL}/auth/callback${created ? "#new=1" : ""}`);
     } catch (err) {
       if (err instanceof HttpError) return fail(err.message);
       request.log.error({ err }, "google sign-in failed");

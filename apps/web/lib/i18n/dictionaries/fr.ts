@@ -630,4 +630,18 @@ export const fr: Dictionary = {
     channelLimitReached: "Vous avez atteint le nombre de chaînes inclus dans votre formule.",
     productionPaused: "La création de vidéos est en pause pour un court moment. Réessayez plus tard.",
   },
+
+  verifyEmail: {
+    bannerTitle: "Confirmez votre e-mail",
+    bannerBody: "Nous avons envoyé un lien à {email}. Confirmez-le pour créer votre chaîne et produire des vidéos.",
+    resend: "Renvoyer le lien",
+    resent: "Envoyé. Vérifiez votre boîte de réception, ainsi que les spams.",
+    required: "Confirmez d'abord votre adresse e-mail. Nous vous avons envoyé un lien ; vous pouvez en demander un nouveau depuis le bandeau en haut du tableau de bord.",
+    checking: "Confirmation de votre e-mail…",
+    doneTitle: "Votre e-mail est confirmé",
+    doneBody: "Tout est prêt. Vous pouvez créer votre chaîne dès maintenant.",
+    goDashboard: "Aller au tableau de bord",
+    invalidTitle: "Ce lien n'a pas fonctionné",
+    invalidBody: "Il a peut-être expiré ou déjà été utilisé. Connectez-vous et demandez un nouveau lien depuis le tableau de bord.",
+  },
 };

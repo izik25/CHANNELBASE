@@ -11,24 +11,42 @@ export class ApiError extends Error {
   }
 }
 
-function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem("channelbase_token");
-}
+/*
+ * The session lives in an HttpOnly cookie set by the API, which page script can't read; every
+ * request just sends it along (credentials: "include", needed when the API is on another port
+ * in development).
+ */
 
-export function setToken(token: string | null) {
-  if (typeof window === "undefined") return;
-  if (token) window.localStorage.setItem("channelbase_token", token);
-  else window.localStorage.removeItem("channelbase_token");
+const LEGACY_TOKEN_KEY = "channelbase_token";
+let legacyMigration: Promise<void> | undefined;
+
+/**
+ * Browsers signed in before the cookie kept the token in localStorage. Trade it for the cookie
+ * once, then delete it, so those users stay signed in and the token leaves script reach.
+ */
+function migrateLegacyToken(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  legacyMigration ??= (async () => {
+    let token: string | null = null;
+    try {
+      token = window.localStorage.getItem(LEGACY_TOKEN_KEY);
+      window.localStorage.removeItem(LEGACY_TOKEN_KEY);
+    } catch {
+      return;
+    }
+    if (!token) return;
+    await fetch(`${API_URL}/auth/session`, { method: "POST", credentials: "include", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
+  })();
+  return legacyMigration;
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
+  await migrateLegacyToken();
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
+    credentials: "include",
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
   });
@@ -55,21 +73,9 @@ export function apiUrl(path: string): string {
   return `${API_URL}${path}`;
 }
 
-/** URL for a full-page navigation to an authenticated GET endpoint (e.g. an OAuth start), which can't send headers. */
-export function authenticatedApiUrl(path: string): string {
-  const url = new URL(`${API_URL}${path}`);
-  const token = getToken();
-  if (token) url.searchParams.set("token", token);
-  return url.toString();
-}
-
 export function openEventStream(path: string, onMessage: (data: string) => void, onError?: () => void): () => void {
-  const token = getToken();
-  const url = new URL(`${API_URL}${path}`);
-  // EventSource can't set custom headers, so for authenticated SSE endpoints we pass the token
-  // as a query param; the API's auth plugin also checks ?token= as a fallback (see plugins/auth.ts).
-  if (token) url.searchParams.set("token", token);
-  const source = new EventSource(url.toString());
+  // The session cookie authenticates the stream; withCredentials sends it to the API's port in development.
+  const source = new EventSource(`${API_URL}${path}`, { withCredentials: true });
   source.onmessage = (event) => onMessage(event.data);
   source.onerror = () => {
     onError?.();

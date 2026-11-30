@@ -1,3 +1,5 @@
+// First, before any schema can be used (browser CSP; see the file).
+import "./zod-setup.js";
 export * from "./enums.js";
 export * from "./channel-spec.js";
 export * from "./brand.js";
