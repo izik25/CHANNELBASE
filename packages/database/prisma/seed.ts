@@ -4,6 +4,10 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
+  // Creates demo@ / admin@channelbase.dev with the password "password123": local development only.
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Refusing to seed a production database: the seed creates an admin account with a well-known password.");
+  }
   console.log("Seeding database...");
 
   await prisma.plan.upsert({

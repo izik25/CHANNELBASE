@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import { Prisma, prisma } from "@channelbase/database";
 import { env } from "@channelbase/config";
 import { CostCalculator } from "@channelbase/ai";
@@ -16,6 +17,13 @@ async function getOwnedEpisodeOrThrow(episodeId: string, userId: string, role: "
   if (episode.channel.userId !== userId && role !== "ADMIN") throw new HttpError(403, "You do not have access to this episode.");
   return episode;
 }
+
+const reviewSchema = z.object({ decision: z.enum(["APPROVED", "REJECTED", "REGENERATE"]) });
+
+const publishSchema = z.object({
+  platformAccountId: z.string().min(1).max(64).optional(),
+  publishAt: z.string().datetime({ offset: true }).optional(),
+});
 
 /** PLANNED is startable only when no job is actually queued for it (a start that never got going). */
 const STARTABLE_STATUSES = ["IDEA", "PLANNED", "FAILED"] as const;
@@ -47,7 +55,7 @@ export default async function episodeRoutes(app: FastifyInstance) {
       throw new HttpError(409, `Episode must be READY to publish (current status: ${episode.status}).`);
     }
 
-    const body = (request.body ?? {}) as { platformAccountId?: string; publishAt?: string };
+    const body = publishSchema.parse(request.body ?? {});
     // Default to the YouTube channel connected to this episode's channel; a "pending:" account is
     // still waiting for its YouTube channel to be created and can't receive uploads.
     const platformAccount = body.platformAccountId
@@ -113,11 +121,14 @@ export default async function episodeRoutes(app: FastifyInstance) {
     return reply.code(202).send({ jobRunId: jobRun.id, videoQuota: await getVideoQuota(episode.channel.userId) });
   });
 
-  app.post("/episodes/:id/assets/:assetId/regenerate", async (request, reply) => {
+  // Every regeneration is a paid provider call.
+  app.post("/episodes/:id/assets/:assetId/regenerate", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
     const { id, assetId } = request.params as { id: string; assetId: string };
     await getOwnedEpisodeOrThrow(id, request.user!.id, request.user!.role);
     const asset = await prisma.asset.findUnique({ where: { id: assetId } });
     if (!asset || asset.episodeId !== id) throw new HttpError(404, "Asset not found on this episode.");
+    if (asset.status === "QUEUED" || asset.status === "GENERATING") throw new HttpError(409, "This asset is already being generated.");
+    await assertSpendAllowed(request.user!);
 
     await prisma.asset.update({ where: { id: assetId }, data: { status: "QUEUED", error: null, reviewDecision: null } });
     const jobTypeByAssetType: Record<string, "GENERATE_IMAGE" | "GENERATE_VIDEO" | "GENERATE_VOICE" | "GENERATE_MUSIC" | "GENERATE_THUMBNAIL"> = {
@@ -141,9 +152,11 @@ export default async function episodeRoutes(app: FastifyInstance) {
   app.post("/episodes/:id/scenes/:sceneId/review", async (request, reply) => {
     const { id, sceneId } = request.params as { id: string; sceneId: string };
     await getOwnedEpisodeOrThrow(id, request.user!.id, request.user!.role);
-    const { decision } = request.body as { decision: "APPROVED" | "REJECTED" | "REGENERATE" };
-    const scene = await prisma.scene.update({ where: { id: sceneId }, data: { reviewDecision: decision } });
-    return reply.send({ scene });
+    const { decision } = reviewSchema.parse(request.body);
+    // Scoped to this episode: owning one episode must not allow editing another account's scenes.
+    const updated = await prisma.scene.updateMany({ where: { id: sceneId, episodeId: id }, data: { reviewDecision: decision } });
+    if (updated.count === 0) throw new HttpError(404, "Scene not found on this episode.");
+    return reply.send({ scene: await prisma.scene.findUnique({ where: { id: sceneId } }) });
   });
 
   app.get("/episodes/:id/progress", async (request, reply) => {

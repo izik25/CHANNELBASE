@@ -84,7 +84,9 @@ export function chooseLocale(acceptLanguage: string | null, country: string | nu
 function clientIp(h: Headers): string | null {
   // Caddy sets X-Forwarded-For to the real client address (it replaces untrusted values).
   const forwarded = h.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || h.get("x-real-ip") || null;
+  const ip = forwarded || h.get("x-real-ip")?.trim() || null;
+  // Only plain IPv4/IPv6 text reaches the IP parser (its library has slow paths on crafted input).
+  return ip && ip.length <= 45 && /^[0-9a-fA-F:.]+$/.test(ip) ? ip : null;
 }
 
 async function countryOf(h: Headers): Promise<string | null> {

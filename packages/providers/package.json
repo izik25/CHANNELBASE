@@ -15,23 +15,23 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "@channelbase/shared": "workspace:*",
-    "@channelbase/config": "workspace:*",
-    "@channelbase/logger": "workspace:*",
     "@anthropic-ai/sdk": "^0.32.1",
     "@aws-sdk/client-s3": "^3.716.0",
     "@aws-sdk/s3-request-presigner": "^3.716.0",
+    "@channelbase/config": "workspace:*",
+    "@channelbase/logger": "workspace:*",
+    "@channelbase/shared": "workspace:*",
     "@elevenlabs/elevenlabs-js": "^2.65.0",
     "googleapis": "^144.0.0",
     "openai": "^7.9.0",
-    "sharp": "^0.34.5",
+    "sharp": "^0.35.5",
     "stripe": "^17.5.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
-    "typescript": "^5.7.2",
+    "@types/node": "^22.10.0",
     "rimraf": "^6.0.1",
-    "vitest": "^2.1.8",
-    "@types/node": "^22.10.0"
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
   }
 }

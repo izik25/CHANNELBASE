@@ -1,5 +1,5 @@
 import { promises as fs } from "node:fs";
-import Fastify from "fastify";
+import Fastify, { type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
@@ -18,6 +18,7 @@ import providerInfoRoutes from "./routes/providers.js";
 import platformAccountRoutes from "./routes/platform-accounts.js";
 import adminRoutes from "./routes/admin.js";
 import marketingRoutes from "./routes/marketing.js";
+import { scrubUrl } from "./lib/log-safety.js";
 
 const log = createLogger("api");
 
@@ -25,7 +26,17 @@ export async function buildServer() {
   const app = Fastify({
     loggerInstance: log,
     genReqId: () => crypto.randomUUID(),
-    bodyLimit: 10 * 1024 * 1024,
+    // JSON bodies are small; the logo upload raises its own limit (routes/channels.ts).
+    bodyLimit: 1024 * 1024,
+    // Request logs must never contain the ?token= session tokens or OAuth codes (lib/log-safety.ts).
+    childLoggerFactory: (logger, bindings, opts) =>
+      logger.child(bindings, {
+        ...opts,
+        serializers: {
+          ...opts.serializers,
+          req: (req: FastifyRequest) => ({ method: req.method, url: scrubUrl(req.url), host: req.host, remoteAddress: req.ip }),
+        },
+      }),
     // In production the API is only reachable through Caddy (deploy/Caddyfile). Without this,
     // request.ip is the proxy's address and every user shares one rate-limit bucket.
     trustProxy: env.NODE_ENV === "production",
@@ -45,6 +56,13 @@ export async function buildServer() {
 
   await app.register(cors, { origin: env.APP_URL, credentials: true });
   await app.register(rateLimit, { max: 200, timeWindow: "1 minute" });
+
+  // Baseline hardening for every API response, including files under /storage/.
+  app.addHook("onSend", async (_request, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Frame-Options", "DENY");
+    reply.header("Referrer-Policy", "no-referrer");
+  });
   await app.register(errorHandlerPlugin);
   await app.register(authPlugin);
 

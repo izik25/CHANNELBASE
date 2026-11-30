@@ -8,11 +8,25 @@ const nextConfig = {
   async redirects() {
     return [{ source: "/pricing", destination: "/#pricing", statusCode: 301 }];
   },
-  images: {
-    remotePatterns: [
-      { protocol: "http", hostname: "localhost" },
-      { protocol: "https", hostname: "**" },
-    ],
+  // next/image isn't used, so the image optimizer must not fetch and process images from any
+  // host on the internet (it is the entry point of several Next.js RCE/DoS advisories).
+  images: { unoptimized: true },
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          // Only our own pages may frame us (the checkout dialog frames /billing/complete).
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // `payment` stays open: the PayPlus checkout iframe uses it for wallet payments.
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        ],
+      },
+    ];
   },
   webpack: (config) => {
     // @channelbase/shared (like every package in this repo) uses explicit ".js"

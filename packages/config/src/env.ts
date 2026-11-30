@@ -127,13 +127,26 @@ const envSchema = z.object({
   LOG_LEVEL: z.string().default("info"),
 });
 
+/** The dev fallbacks above are public (they're in this repo); production must never sign or encrypt with them. */
+const DEV_SECRET_DEFAULTS = new Set(["dev-jwt-secret-change-me-please-32chars-min", "dev-encryption-key-change-me-32bytes!!"]);
+
+const productionSafeEnvSchema = envSchema.superRefine((value, ctx) => {
+  if (value.NODE_ENV !== "production") return;
+  for (const key of ["JWT_SECRET", "ENCRYPTION_KEY"] as const) {
+    const secret = value[key];
+    if (DEV_SECRET_DEFAULTS.has(secret) || secret.length < 32 || /change[-_]?me/i.test(secret)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: `${key} must be set to a random value of at least 32 characters in production (openssl rand -hex 32).` });
+    }
+  }
+});
+
 export type Env = z.infer<typeof envSchema>;
 
 let cached: Env | undefined;
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (cached) return cached;
-  const parsed = envSchema.safeParse(source);
+  const parsed = productionSafeEnvSchema.safeParse(source);
   if (!parsed.success) {
     throw new Error(`Invalid environment configuration: ${parsed.error.message}`);
   }

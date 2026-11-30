@@ -20,9 +20,10 @@ const OAUTH_STATE_COOKIE = "cb_oauth_state";
 const OAUTH_STATE_COOKIE_ATTRS = oauthCookieAttrs();
 
 const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8, "Password must be at least 8 characters."),
-  name: z.string().min(1).optional(),
+  email: z.string().trim().toLowerCase().email().max(254),
+  // bcrypt only reads the first 72 bytes; the cap also keeps hashing cheap to request.
+  password: z.string().min(8, "Password must be at least 8 characters.").max(200),
+  name: z.string().trim().min(1).max(100).optional(),
 });
 
 /** A reset link works for an hour. */
@@ -42,9 +43,24 @@ const resetSchema = z.object({
 const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+  email: z.string().trim().email().max(254),
+  password: z.string().min(1).max(200),
 });
+
+/** Compared against when no account matches, so a wrong email takes as long as a wrong password. */
+let dummyPasswordHash: Promise<string> | undefined;
+function timingDummyHash(): Promise<string> {
+  dummyPasswordHash ??= hashPassword(crypto.randomBytes(16).toString("hex"));
+  return dummyPasswordHash;
+}
+
+/** Emails are stored lowercased now, but older accounts may not be: prefer an exact match, then any casing. */
+async function findUserByEmail(email: string) {
+  return (
+    (await prisma.user.findUnique({ where: { email } })) ??
+    (await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, orderBy: { createdAt: "asc" } }))
+  );
+}
 
 async function createSession(userId: string, role: "USER" | "ADMIN", userAgent?: string, ipAddress?: string) {
   const tokenHash = crypto.randomBytes(24).toString("hex");
@@ -69,15 +85,25 @@ async function createUser(data: { email: string; passwordHash?: string; name?: s
  */
 async function findOrCreateGoogleUser(identity: GoogleIdentity, ipAddress?: string): Promise<{ user: User; created: boolean }> {
   const linked = await prisma.user.findUnique({ where: { googleId: identity.googleId } });
+  if (linked?.deletedAt) throw new HttpError(403, "This account has been closed.");
   if (linked) return { user: linked, created: false };
 
   if (!identity.email || !identity.emailVerified) {
     throw new HttpError(400, "Your Google account has no verified email address.");
   }
   const email = identity.email.toLowerCase();
-  const existing = await prisma.user.findUnique({ where: { email } });
+  const existing = await findUserByEmail(email);
+  if (existing?.deletedAt) throw new HttpError(403, "This account has been closed.");
   if (existing) {
-    const user = await prisma.user.update({ where: { id: existing.id }, data: { googleId: identity.googleId, name: existing.name ?? identity.name } });
+    // Sign-up never verifies the email, so anyone could have registered this address with a password
+    // before its real owner arrived. Google just proved who owns it: drop the unverified password and
+    // sign out every other session, so a squatter can't keep a way into the owner's account.
+    // (The owner can set a password again with "Forgot password?".)
+    const [user] = await prisma.$transaction([
+      prisma.user.update({ where: { id: existing.id }, data: { googleId: identity.googleId, name: existing.name ?? identity.name, passwordHash: null } }),
+      prisma.session.deleteMany({ where: { userId: existing.id } }),
+    ]);
+    await recordAuditLog({ userId: existing.id, action: "user.google_linked", entityType: "User", entityId: existing.id, ipAddress, metadata: { hadPassword: Boolean(existing.passwordHash) } });
     return { user, created: false };
   }
   return { user: await createUser({ email, name: identity.name, googleId: identity.googleId }, ipAddress), created: true };
@@ -87,7 +113,7 @@ export default async function authRoutes(app: FastifyInstance) {
   // Each account can build one channel on real AI for free, so mass sign-ups are throttled per IP.
   app.post("/auth/register", { config: { rateLimit: { max: 5, timeWindow: "1 hour" } } }, async (request, reply) => {
     const body = registerSchema.parse(request.body);
-    const existing = await prisma.user.findUnique({ where: { email: body.email } });
+    const existing = await findUserByEmail(body.email);
     if (existing) throw new HttpError(409, "An account with this email already exists.");
 
     const passwordHash = await hashPassword(body.password);
@@ -97,10 +123,12 @@ export default async function authRoutes(app: FastifyInstance) {
     return reply.code(201).send({ accessToken, user: { id: user.id, email: user.email, name: user.name, role: user.role } });
   });
 
-  app.post("/auth/login", async (request, reply) => {
+  // Password guessing is throttled per IP (the global limit alone would allow ~12,000 tries an hour).
+  app.post("/auth/login", { config: { rateLimit: { max: 10, timeWindow: "15 minutes" } } }, async (request, reply) => {
     const body = loginSchema.parse(request.body);
-    const user = await prisma.user.findUnique({ where: { email: body.email } });
-    if (!user?.passwordHash || !(await verifyPassword(body.password, user.passwordHash))) {
+    const user = await findUserByEmail(body.email);
+    const passwordOk = await verifyPassword(body.password, user?.passwordHash ?? (await timingDummyHash()));
+    if (!user?.passwordHash || !passwordOk || user.deletedAt) {
       throw new HttpError(401, "Invalid email or password.");
     }
 

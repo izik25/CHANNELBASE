@@ -15,6 +15,16 @@ import { LanguageSwitcher } from "@/components/language-switcher";
 import { useAuthProviders } from "@/lib/auth-providers";
 import { useI18n } from "@/lib/i18n/provider";
 
+/** The messages apps/api/src/routes/auth.ts redirects here with. */
+const KNOWN_OAUTH_ERRORS = new Set([
+  "Google sign-in is not configured.",
+  "Sign-in was cancelled.",
+  "Sign-in session expired. Please try again.",
+  "Sign-in failed. Please try again.",
+  "Your Google account has no verified email address.",
+  "This account has been closed.",
+]);
+
 export default function LoginPage() {
   const providers = useAuthProviders();
   const { login } = useAuth();
@@ -25,10 +35,12 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // Google sign-in failures come back as ?oauth_error=<message>.
+  // Google sign-in failures come back as ?oauth_error=<message>. Anyone can craft that link, so only
+  // the API's own messages are shown verbatim; anything else would let a phishing link put its
+  // own text on our sign-in page.
   useEffect(() => {
     const oauthError = new URLSearchParams(window.location.search).get("oauth_error");
-    if (oauthError) setError(oauthError);
+    if (oauthError) setError(KNOWN_OAUTH_ERRORS.has(oauthError) ? oauthError : "Sign-in failed. Please try again.");
   }, []);
 
   async function onSubmit(e: React.FormEvent) {

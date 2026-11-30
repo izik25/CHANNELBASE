@@ -29,7 +29,7 @@ const createChannelSchema = z.object({
 
 const nameSuggestionsBodySchema = z.object({
   prompt: promptSchema,
-  exclude: z.array(z.string()).max(30).default([]),
+  exclude: z.array(z.string().max(60)).max(30).default([]),
 });
 
 const updateChannelSchema = z.object({
@@ -39,16 +39,16 @@ const updateChannelSchema = z.object({
 });
 
 const settingsSchema = z.object({
-  language: z.string().min(2).optional(),
-  countryTarget: z.string().optional(),
+  language: z.string().trim().min(2).max(35).optional(),
+  countryTarget: z.string().trim().max(64).optional(),
   approvalMode: z.enum(["MANUAL", "AUTOPILOT"]).optional(),
 });
 
 const createEpisodeSchema = z.object({
-  title: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
   format: z.enum(["LONG_VIDEO", "SHORT", "TRAILER", "TEASER", "COMMUNITY_POST"]).default("LONG_VIDEO"),
   targetDurationSeconds: z.number().int().positive().max(60),
-  seriesId: z.string().optional(),
+  seriesId: z.string().max(64).optional(),
 });
 
 const usageRecorder = new UsageRecorder();
@@ -82,7 +82,7 @@ export default async function channelRoutes(app: FastifyInstance) {
     return { suggestions };
   });
 
-  app.post("/channels", async (request, reply) => {
+  app.post("/channels", { config: { rateLimit: { max: 20, timeWindow: "1 hour" } } }, async (request, reply) => {
     const { prompt, name, tagline } = createChannelSchema.parse(request.body);
     const channel = await prisma.channel.create({
       data: {
@@ -125,10 +125,11 @@ export default async function channelRoutes(app: FastifyInstance) {
     return generateLogoDraft(channel);
   });
 
-  app.post("/channels/:id/logo", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => {
+  // The only route that takes a file: a 5 MB image is ~6.7 MB as a base64 data URL.
+  app.post("/channels/:id/logo", { bodyLimit: 8 * 1024 * 1024, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => {
     const { id } = request.params as { id: string };
     await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
-    const { dataUrl } = z.object({ dataUrl: z.string().min(1) }).parse(request.body);
+    const { dataUrl } = z.object({ dataUrl: z.string().min(1).max(8 * 1024 * 1024) }).parse(request.body);
     return { logo: await saveUploadedLogo(id, dataUrl) };
   });
 
@@ -355,6 +356,10 @@ export default async function channelRoutes(app: FastifyInstance) {
     const { id } = request.params as { id: string };
     await getOwnedChannelOrThrow(id, request.user!.id, request.user!.role);
     const body = createEpisodeSchema.parse(request.body);
+    // A series from another channel would be linked and then returned with this channel's content.
+    if (body.seriesId && !(await prisma.series.findFirst({ where: { id: body.seriesId, channelId: id }, select: { id: true } }))) {
+      throw new HttpError(404, "Series not found on this channel.");
+    }
     const episode = await prisma.episode.create({
       data: {
         channelId: id,

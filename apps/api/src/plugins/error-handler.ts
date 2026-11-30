@@ -3,6 +3,7 @@ import type { FastifyError, FastifyInstance } from "fastify";
 import { ZodError } from "zod";
 import { InsufficientCreditsError } from "@channelbase/ai";
 import { createLogger } from "@channelbase/logger";
+import { scrubUrl } from "../lib/log-safety.js";
 
 const log = createLogger("api:error-handler");
 
@@ -36,12 +37,12 @@ async function errorHandlerPlugin(app: FastifyInstance) {
       return reply.code(statusCode).send({ error: error.message });
     }
 
-    log.error({ err: error, requestId: request.id, url: request.url }, "unhandled request error");
+    log.error({ err: error, requestId: request.id, url: scrubUrl(request.url) }, "unhandled request error");
     return reply.code(500).send({ error: "Internal server error." });
   });
 
   app.setNotFoundHandler((request, reply) => {
-    reply.code(404).send({ error: `Route not found: ${request.method} ${request.url}` });
+    reply.code(404).send({ error: `Route not found: ${request.method} ${scrubUrl(request.url.slice(0, 300))}` });
   });
 }
 

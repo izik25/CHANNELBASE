@@ -17,7 +17,12 @@ www.{$DOMAIN} {
 	import tls_alpn_only
 
 	# Port 80 answers with another product, so browsers must not fall back to HTTP.
-	header Strict-Transport-Security "max-age=31536000"
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+		-X-Powered-By
+	}
 
 	# The API serves its routes from / — the prefix only exists here. API_URL and
 	# NEXT_PUBLIC_API_URL both end in /api. No `encode` on this branch: it carries SSE.
