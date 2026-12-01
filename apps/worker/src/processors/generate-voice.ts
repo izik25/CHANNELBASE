@@ -14,11 +14,12 @@ const CREATOR_VOICE = { female: "coral", male: "ash" } as const;
  * The narrator the creator picked in the interview. OpenAI has no child voices, so a child is a
  * light base voice told to sound young.
  */
-const NARRATOR: Record<NarratorVoice, { voiceId: string; voiceCharacter?: string }> = {
-  woman: { voiceId: CREATOR_VOICE.female },
-  man: { voiceId: CREATOR_VOICE.male },
-  girl: { voiceId: "coral", voiceCharacter: "a girl about 8 years old: a light, high, young child's voice, curious and lively, never an adult woman" },
-  boy: { voiceId: "alloy", voiceCharacter: "a boy about 9 years old: a light, high, young child's voice, playful and energetic, never an adult man" },
+type Narrator = { gender: "female" | "male"; age: "adult" | "child" };
+const NARRATOR: Record<NarratorVoice, { voiceId: string; voiceCharacter?: string; narrator: Narrator }> = {
+  woman: { voiceId: CREATOR_VOICE.female, narrator: { gender: "female", age: "adult" } },
+  man: { voiceId: CREATOR_VOICE.male, narrator: { gender: "male", age: "adult" } },
+  girl: { voiceId: "coral", voiceCharacter: "a girl about 8 years old: a light, high, young child's voice, curious and lively, never an adult woman", narrator: { gender: "female", age: "child" } },
+  boy: { voiceId: "alloy", voiceCharacter: "a boy about 9 years old: a light, high, young child's voice, playful and energetic, never an adult man", narrator: { gender: "male", age: "child" } },
 };
 
 /**
@@ -35,6 +36,8 @@ async function channelVoice(channelId: string) {
     voice: {
       voiceId: narrator?.voiceId ?? (style.presenter ? CREATOR_VOICE[style.presenter.gender] : DEFAULT_VOICE_ID),
       voiceCharacter: narrator?.voiceCharacter,
+      // The same narrator, described, for providers with their own voices (ElevenLabs).
+      narrator: narrator?.narrator ?? ({ gender: style.presenter?.gender ?? "female", age: "adult" } satisfies Narrator),
       language: spec.identity?.language,
     },
   };

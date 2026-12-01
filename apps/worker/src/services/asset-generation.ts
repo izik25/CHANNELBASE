@@ -194,6 +194,7 @@ export async function generateSceneVoiceAsset(params: {
   voiceId: string;
   /** Who the voice should sound like when the base voice alone can't (e.g. a child). */
   voiceCharacter?: string;
+  narrator?: { gender: "female" | "male"; age: "adult" | "child" };
   language?: string;
   delivery?: "creator" | "narrator";
   emotion?: string;
@@ -215,6 +216,7 @@ export async function generateSceneVoiceAsset(params: {
       text: params.text,
       voiceId: params.voiceId,
       voiceCharacter: params.voiceCharacter,
+      narrator: params.narrator,
       language: params.language,
       delivery: params.delivery,
       emotion: params.emotion,

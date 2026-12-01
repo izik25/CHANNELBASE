@@ -152,8 +152,10 @@ export class ProviderRouter {
 
   // ---- Voice ------------------------------------------------------------------
 
+  /** Providers that don't take this request (language, voice) are skipped, not counted as failures. */
   generateSpeech(request: GenerateSpeechRequest): Promise<RoutedResult<GenerationResult>> {
-    return this.withFallback("voice", this.registry.voice, (p) => p.generateSpeech(request));
+    const willing = new Map([...this.registry.voice].filter(([, p]) => p.supports?.(request) ?? true));
+    return this.withFallback("voice", willing, (p) => p.generateSpeech(request));
   }
 
   listVoices(): Promise<RoutedResult<VoiceProfile[]>> {

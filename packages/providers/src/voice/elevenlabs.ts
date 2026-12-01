@@ -5,53 +5,84 @@ import type { GenerateSpeechRequest, StorageProvider, VoiceProfile, VoiceProvide
 
 const log = createLogger("provider:voice:elevenlabs");
 
-async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) chunks.push(value);
-  }
-  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)));
-}
-
-/** ~2.5 words/sec at moderate narration pace — same heuristic MockVoiceProvider uses, kept here because ElevenLabs' convert() doesn't return timing metadata. */
+/** Fallback pace when the response carries no timing. */
 const WORDS_PER_SECOND = 2.5;
 
+type NarratorKind = "woman" | "man" | "girl" | "boy";
+
 /**
- * Real TTS adapter using ElevenLabs.
- *
- * Verified 2026-09-02 against the official @elevenlabs/elevenlabs-js SDK
- * source and README rather than guessed: `textToSpeech.convert(voiceId, {
- * text, modelId })` returns a `ReadableStream<Uint8Array>` of audio (mp3 by
- * default), and `voices.search()` lists available voices. Note: the older
- * `elevenlabs` npm package is deprecated in favor of this scoped one.
+ * Built-in voices from ElevenLabs' default set (available to every account). Child voices
+ * have no default: they come from the account's voice library via ELEVENLABS_VOICE_GIRL/BOY,
+ * and without one the request goes to the next provider.
+ */
+export const ELEVENLABS_DEFAULT_VOICES: Partial<Record<NarratorKind, string>> = {
+  // Jessica: young American woman, expressive and conversational.
+  woman: "cgSgspJ2msm6clMCkdW9",
+  // Chris: American man, casual and natural.
+  man: "iP95p4xoKVk53GoZ742B",
+};
+
+export interface ElevenLabsOptions {
+  model: string;
+  /** Languages this provider voices (ISO 639-1); null = every language. */
+  languages: string[] | null;
+  /** Voice ids per narrator, overriding the defaults. */
+  voices: Partial<Record<NarratorKind, string | undefined>>;
+}
+
+/**
+ * ElevenLabs text to speech. The audio comes with per-character timing, so the clip's exact
+ * length is known: assembly times each scene and its captions to the narration.
  */
 export class ElevenLabsVoiceProvider implements VoiceProvider {
   readonly name = "elevenlabs";
   readonly isMock = false;
   private readonly client: ElevenLabsClient;
+  private readonly options: ElevenLabsOptions;
 
   constructor(
     apiKey: string,
     private readonly storage: StorageProvider,
-    private readonly modelId = "eleven_multilingual_v2",
+    options: Partial<ElevenLabsOptions> = {},
   ) {
-    if (!apiKey) throw new Error("ElevenLabsVoiceProvider requires an API key. Set VOICE_API_KEY.");
+    if (!apiKey) throw new Error("ElevenLabsVoiceProvider requires an API key. Set ELEVENLABS_API_KEY.");
     this.client = new ElevenLabsClient({ apiKey });
+    this.options = { model: options.model ?? "eleven_multilingual_v2", languages: options.languages === undefined ? ["en"] : options.languages, voices: options.voices ?? {} };
+  }
+
+  /** The voice for this request's narrator, or undefined when none is configured (e.g. a child without a library voice). */
+  voiceFor(request: Pick<GenerateSpeechRequest, "narrator">): string | undefined {
+    const narrator = request.narrator ?? { gender: "female", age: "adult" };
+    const kind: NarratorKind = narrator.age === "child" ? (narrator.gender === "male" ? "boy" : "girl") : narrator.gender === "male" ? "man" : "woman";
+    return this.options.voices[kind] || ELEVENLABS_DEFAULT_VOICES[kind];
+  }
+
+  supports(request: GenerateSpeechRequest): boolean {
+    const language = (request.language ?? "en").toLowerCase().split("-")[0]!;
+    if (this.options.languages && !this.options.languages.includes(language)) return false;
+    return this.voiceFor(request) !== undefined;
   }
 
   async generateSpeech(request: GenerateSpeechRequest): Promise<GenerationResult> {
-    const stream = await this.client.textToSpeech.convert(request.voiceId, { text: request.text, modelId: this.modelId });
-    const buffer = await streamToBuffer(stream);
-    const key = `elevenlabs/voice/${request.idempotencyKey}.mp3`;
-    const { url } = await this.storage.upload({ key, body: buffer, contentType: "audio/mpeg" });
-
+    const voiceId = this.voiceFor(request);
+    if (!voiceId) throw new Error("No ElevenLabs voice is configured for this narrator.");
+    // A creator talking to camera is livelier than a voice-over.
+    const creator = request.delivery === "creator";
+    const response = await this.client.textToSpeech.convertWithTimestamps(voiceId, {
+      text: request.text,
+      modelId: this.options.model,
+      outputFormat: "mp3_44100_128",
+      voiceSettings: { stability: creator ? 0.35 : 0.5, similarityBoost: 0.75, style: creator ? 0.35 : 0.15, useSpeakerBoost: true },
+    });
+    const buffer = Buffer.from(response.audioBase64, "base64");
+    const ends = response.alignment?.characterEndTimesSeconds ?? [];
+    const spoken = ends.length ? ends[ends.length - 1]! : undefined;
     const wordCount = request.text.trim().split(/\s+/).filter(Boolean).length;
-    const durationSeconds = Math.max(1, Math.round(wordCount / WORDS_PER_SECOND));
+    const durationSeconds = spoken ? Math.round(spoken * 100) / 100 : Math.max(1, Math.round(wordCount / WORDS_PER_SECOND));
 
-    log.info({ key, durationSeconds }, "generated speech via ElevenLabs");
+    const key = `elevenlabs/voice/${request.idempotencyKey.replace(/[^a-zA-Z0-9._-]/g, "-")}.mp3`;
+    const { url } = await this.storage.upload({ key, body: buffer, contentType: "audio/mpeg" });
+    log.info({ key, durationSeconds, voiceId, model: this.options.model }, "generated speech via ElevenLabs");
     return {
       status: "READY",
       storageKey: key,
@@ -59,7 +90,7 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
       durationSeconds,
       mimeType: "audio/mpeg",
       costUsd: 0,
-      metadata: { voiceId: request.voiceId, model: this.modelId, text: request.text },
+      metadata: { voiceId, model: this.options.model, text: request.text },
     };
   }
 

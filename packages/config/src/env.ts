@@ -72,6 +72,18 @@ const envSchema = z.object({
   VOICE_PROVIDER: z.enum(["openai", "elevenlabs", "mock"]).default("mock"),
   VOICE_API_KEY: z.string().optional(),
   VOICE_MODEL: z.string().optional(),
+  // ElevenLabs as the lead voice for the languages below, with VOICE_PROVIDER as the fallback
+  // (and the voice for every other language). Set the key to turn it on.
+  ELEVENLABS_API_KEY: z.string().optional(),
+  ELEVENLABS_MODEL: z.string().default("eleven_multilingual_v2"),
+  // Comma-separated ISO 639-1 codes ElevenLabs voices; e.g. "en" or "en,fr,ru".
+  ELEVENLABS_LANGUAGES: z.string().default("en"),
+  // Voice ids from your ElevenLabs account/library; woman and man have built-in defaults.
+  // Without a girl/boy voice, child narrators fall back to VOICE_PROVIDER.
+  ELEVENLABS_VOICE_WOMAN: z.string().optional(),
+  ELEVENLABS_VOICE_MAN: z.string().optional(),
+  ELEVENLABS_VOICE_GIRL: z.string().optional(),
+  ELEVENLABS_VOICE_BOY: z.string().optional(),
 
   MUSIC_PROVIDER: z.enum(["replicate", "mock"]).default("mock"),
   MUSIC_API_KEY: z.string().optional(),

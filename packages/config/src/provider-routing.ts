@@ -18,7 +18,17 @@ export interface ProviderRouteConfig {
  * and the fallback used by workers that can't reach the DB.
  */
 export function getDefaultProviderRouting(): ProviderRouteConfig[] {
-  return (["llm", "image", "video", "voice", "music"] as const).map((category) => ({ category, chain: [selectedProvider(category)], enabled: true }));
+  return (["llm", "image", "video", "voice", "music"] as const).map((category) => ({ category, chain: withElevenLabs(category, [selectedProvider(category)]), enabled: true }));
+}
+
+/**
+ * With an ElevenLabs key, ElevenLabs leads the voice chain and the selected provider stays
+ * behind it: ElevenLabs only takes its languages (ELEVENLABS_LANGUAGES), so everything else,
+ * and any ElevenLabs failure, goes to the selected provider.
+ */
+function withElevenLabs(category: string, chain: string[]): string[] {
+  if (category !== "voice" || !env.ELEVENLABS_API_KEY || chain.includes("elevenlabs")) return chain;
+  return ["elevenlabs", ...chain];
 }
 
 const MOCK_NAMES = { llm: "mock-llm", image: "mock-image", video: "mock-video", voice: "mock-voice", music: "mock-music" } as const;
@@ -39,9 +49,9 @@ export function selectedProvider(category: GenerationCategory): string {
 export function enforceSelectedProvider(category: string, chain: string[]): string[] {
   if (!(category in MOCK_NAMES)) return chain;
   const selected = selectedProvider(category as GenerationCategory);
-  if (selected.startsWith("mock-")) return chain.length > 0 ? chain : [selected];
+  if (selected.startsWith("mock-")) return withElevenLabs(category, chain.length > 0 ? chain : [selected]);
   const real = chain.filter((name) => !name.startsWith("mock-"));
-  return real.includes(selected) ? real : [selected, ...real];
+  return withElevenLabs(category, real.includes(selected) ? real : [selected, ...real]);
 }
 
 /** True when any generation category uses a paid provider, i.e. user actions cost real money. */

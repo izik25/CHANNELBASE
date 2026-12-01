@@ -65,7 +65,18 @@ export function buildProviderRegistry(storage: StorageProvider = createStoragePr
   // Voice
   registry.voice.set("mock-voice", new MockVoiceProvider(storage));
   if (env.VOICE_PROVIDER === "openai") registry.voice.set("openai", new OpenAIVoiceProvider(required(keys.voice, "VOICE_API_KEY or OPENAI_API_KEY"), storage, env.VOICE_MODEL ?? "gpt-4o-mini-tts"));
-  if (env.VOICE_PROVIDER === "elevenlabs") registry.voice.set("elevenlabs", new ElevenLabsVoiceProvider(required(keys.voice, "VOICE_API_KEY"), storage, env.VOICE_MODEL ?? "eleven_multilingual_v2"));
+  const elevenLabsKey = env.ELEVENLABS_API_KEY || (env.VOICE_PROVIDER === "elevenlabs" ? required(keys.voice, "VOICE_API_KEY") : undefined);
+  if (elevenLabsKey) {
+    registry.voice.set(
+      "elevenlabs",
+      new ElevenLabsVoiceProvider(elevenLabsKey, storage, {
+        // With ELEVENLABS_API_KEY it leads only for its languages; as the selected provider it voices everything.
+        model: env.ELEVENLABS_API_KEY ? env.ELEVENLABS_MODEL : (env.VOICE_MODEL ?? env.ELEVENLABS_MODEL),
+        languages: env.VOICE_PROVIDER === "elevenlabs" ? null : env.ELEVENLABS_LANGUAGES.split(",").map((l) => l.trim().toLowerCase()).filter(Boolean),
+        voices: { woman: env.ELEVENLABS_VOICE_WOMAN, man: env.ELEVENLABS_VOICE_MAN, girl: env.ELEVENLABS_VOICE_GIRL, boy: env.ELEVENLABS_VOICE_BOY },
+      }),
+    );
+  }
 
   // Music
   registry.music.set("mock-music", new MockMusicProvider(storage));

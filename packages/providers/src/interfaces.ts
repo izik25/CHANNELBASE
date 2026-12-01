@@ -134,12 +134,19 @@ export interface GenerateSpeechRequest {
   delivery?: "creator" | "narrator";
   /** Who the voice should sound like when the base voice alone can't (e.g. a child narrator). */
   voiceCharacter?: string;
+  /**
+   * The channel's narrator, described rather than named, so a provider with its own voice
+   * catalog (ElevenLabs) can pick a matching voice; `voiceId` names an OpenAI voice.
+   */
+  narrator?: { gender: "female" | "male"; age: "adult" | "child" };
   idempotencyKey: string;
 }
 
 export interface VoiceProvider extends ProviderIdentity {
   generateSpeech(request: GenerateSpeechRequest): Promise<GenerationResult>;
   listVoices(): Promise<VoiceProfile[]>;
+  /** False when this provider shouldn't voice the request (e.g. a language it isn't used for); the router moves on to the next one. */
+  supports?(request: GenerateSpeechRequest): boolean;
 }
 
 // ---------------------------------------------------------------------------
